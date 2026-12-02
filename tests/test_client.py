@@ -453,6 +453,41 @@ async def test_restarea_list_all_parses_entrpsNm_field() -> None:
     assert rest_area.has_gas_station is True
 
 
+async def test_restarea_list_all_parses_2026_09_standard_field_names() -> None:
+    """2026-09 기준일 판 실측 행 — 노선·방향·주유/LPG/전기충전 필드 이름이 바뀌었다."""
+    session = FakeSession(
+        go_payload(
+            [
+                {
+                    "entrpsNm": "강릉(강릉)",
+                    "roadKnd": "고속국도",
+                    "roadRouteNo": "50",
+                    "roadRouteNm": "영동선",
+                    "roadRouteDrc": "하행",
+                    "latitude": "37.758206",
+                    "longitude": "128.806648",
+                    "oltYn": "Y",
+                    "lpgYn": "N",
+                    "elctyYn": "Y",
+                    "phoneNumber": "033-648-8850",
+                    "referenceDate": "2026-09-17",
+                }
+            ]
+        )
+    )
+    client = KrexClient(go_api_key="go-key", retry_backoff=0, session=session)
+
+    rest_area = (await client.restarea.list_all()).items[0]
+
+    assert rest_area.route_name == "영동선"
+    assert rest_area.direction == "하행"
+    assert rest_area.has_gas_station is True
+    assert rest_area.has_lpg_station is False
+    assert rest_area.has_ev_charger is True
+    assert rest_area.lat == pytest.approx(37.758206)
+    assert rest_area.lon == pytest.approx(128.806648)
+
+
 async def test_restarea_weather_builds_query_and_parses_typed_rows() -> None:
     session = FakeSession(ex_payload([rest_weather_row()]))
     client = KrexClient(ex_api_key="road-key", retry_backoff=0, session=session)
