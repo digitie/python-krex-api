@@ -17,6 +17,8 @@ from krex import (
     KrexNotFoundError,
     KrexParseError,
     KrexPartialParseError,
+    KrexSchemaDriftError,
+    KrexSchemaDriftWarning,
     TrafficFlow,
 )
 from tests.test_client import FakeSession
@@ -275,12 +277,25 @@ async def test_flow_all_debug_and_real_fixture_vds_fields() -> None:
     assert all(item.vds_id == item.raw["vdsId"] for item in run.parsed)
 
 
-async def test_flow_all_preserves_legacy_missing_vds_id_and_model_default() -> None:
+async def test_flow_all_rejects_vds_id_missing_from_every_row() -> None:
+    """현행 0405는 모든 행에 `vdsId`를 준다. 전 행에서 키가 사라지면 형식 변경이다."""
     raw = sample()
     for item in raw["list"]:
         del item["vdsId"]
     async with KrexClient(ex_api_key="test", session=FakeSession(raw)) as client:
-        page = await client.traffic.flow_all()
+        with pytest.raises(KrexSchemaDriftError) as caught:
+            await client.traffic.flow_all()
+    assert caught.value.missing_fields == {"vds_id": ("vdsId",)}
+
+
+async def test_flow_all_warn_mode_keeps_missing_vds_id_as_none() -> None:
+    raw = sample()
+    for item in raw["list"]:
+        del item["vdsId"]
+    client = KrexClient(ex_api_key="test", session=FakeSession(raw), schema_drift="warn")
+    async with client:
+        with pytest.warns(KrexSchemaDriftWarning, match="vds_id"):
+            page = await client.traffic.flow_all()
     assert all(item.vds_id is None for item in page)
     fields = page.items[0].model_dump(exclude={"vds_id"})
     assert TrafficFlow(**fields).vds_id is None

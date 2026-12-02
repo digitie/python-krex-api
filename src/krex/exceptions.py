@@ -86,6 +86,51 @@ class KrexPartialParseError(KrexParseError):
         self.invalid_rows = received_rows - len(items)
 
 
+class KrexSchemaDriftError(KrexParseError):
+    """원천 응답 형식이 바뀌었다(필드 키가 모든 행에서 사라짐).
+
+    행이 1개 이상인 응답에서, 모델이 원천에서 읽는다고 선언한 필드의 알려진 키(alias)가
+    **모든 행에서 하나도 없을 때** 낸다. 값이 빈(`""`, null) 것은 정상 결측이라 해당하지 않는다.
+    일부 행에서만 없는 것도 희소 필드라 해당하지 않는다.
+
+    `KrexParseError`의 하위 클래스라 기존 `except KrexParseError`가 그대로 잡는다. 같은 응답을
+    다시 받아도 같으므로 재호출 근거가 아니다 — `retryable`이 늘 `False`다. 키 이름만 싣고 값은
+    싣지 않는다(`response`도 비운다).
+
+    속성:
+        endpoint: 호출 경로 또는 URL(키 없음).
+        missing_fields: `{모델 필드: (알려진 원천 키, ...)}` — 모든 행에서 사라진 필드.
+        unknown_keys: 응답 행에서 처음 보는 키(정렬, 최대 :data:`MAX_UNKNOWN_KEYS`개).
+        unverified_fields: `missing_fields` 중 실응답 표본으로 확인하지 못한 필드(메시지에
+            `[미검증]`). 이것만 사라졌으면 예외가 아니라 경고다.
+        retryable: 늘 `False`. 재호출로 바뀌지 않는 결정적 오류다.
+    """
+
+    MAX_UNKNOWN_KEYS = 20
+    retryable = False
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        endpoint: str,
+        missing_fields: dict[str, tuple[str, ...]],
+        unknown_keys: tuple[str, ...] = (),
+        unverified_fields: tuple[str, ...] = (),
+        **kwargs: Any,
+    ) -> None:
+        kwargs.setdefault("code", "SCHEMA_DRIFT")
+        super().__init__(message, **kwargs)
+        self.endpoint = endpoint
+        self.missing_fields = missing_fields
+        self.unknown_keys = unknown_keys
+        self.unverified_fields = unverified_fields
+
+
+class KrexSchemaDriftWarning(UserWarning):
+    """`schema_drift="warn"`일 때 :class:`KrexSchemaDriftError` 대신 내는 경고."""
+
+
 class KrexNetworkError(KrexError):
     """네트워크 계층 장애일 때 발생합니다."""
 

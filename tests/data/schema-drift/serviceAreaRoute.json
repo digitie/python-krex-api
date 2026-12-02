@@ -1,0 +1,58 @@
+{
+ "count": 221,
+ "list": [
+  {
+   "direction": "청원",
+   "pageNo": null,
+   "numOfRows": null,
+   "routeName": null,
+   "serviceAreaCode": "A00195",
+   "serviceAreaName": null,
+   "telNo": "043-544-1466",
+   "brand": "투썸플레이스 외 2",
+   "routeCode": null,
+   "serviceAreaCode2": null,
+   "svarAddr": null,
+   "convenience": "수유실|농산물판매장|쉼터",
+   "maintenanceYn": "X",
+   "truckSaYn": "X"
+  },
+  {
+   "direction": "부산",
+   "pageNo": null,
+   "numOfRows": null,
+   "routeName": "경부선",
+   "serviceAreaCode": "A00001",
+   "serviceAreaName": "서울만남(부산)휴게소",
+   "telNo": "02-578-3372",
+   "brand": "탐엔탐스 외 3",
+   "routeCode": "0010",
+   "serviceAreaCode2": "000001",
+   "svarAddr": "서울 서초구 원지동10-16",
+   "convenience": "수유실",
+   "maintenanceYn": "X",
+   "truckSaYn": "X"
+  },
+  {
+   "direction": "부산",
+   "pageNo": null,
+   "numOfRows": null,
+   "routeName": "경부선",
+   "serviceAreaCode": "A00003",
+   "serviceAreaName": "기흥(부산)휴게소",
+   "telNo": "031-286-5001",
+   "brand": "파스쿠찌 외 2",
+   "routeCode": "0010",
+   "serviceAreaCode2": "000005",
+   "svarAddr": "경기 용인시 기흥구공세로 173 기흥휴게소",
+   "convenience": "수유실",
+   "maintenanceYn": "X",
+   "truckSaYn": "X"
+  }
+ ],
+ "pageNo": 1,
+ "numOfRows": 3,
+ "pageSize": 74,
+ "message": "인증키가 유효합니다.",
+ "code": "SUCCESS"
+}

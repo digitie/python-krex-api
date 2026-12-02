@@ -1,5 +1,41 @@
 # 변경 기록
 
+## 2026-12-02 — 원천 형식 변경 감지(schema drift)
+
+- **형식 변경 감지**: 응답 행이 1개 이상인데, 모델이 원천에서 읽는 필드의 알려진 키(alias)가 **모든 행에서
+  하나도 없으면** `KrexSchemaDriftError`(`KrexParseError` 하위, `code="SCHEMA_DRIFT"`)를 낸다. 휴게소 표준데이터가
+  `routeNm`→`roadRouteNm`으로 이름을 바꿨을 때 215건이 오류 없이 None이 된 사고(#22)를 같은 부류까지 막는다.
+  키가 있고 값이 빈 것(`""`, null)·일부 행에서만 없는 희소 필드·0행 응답은 정상이다. 새 키가 보이는 것만으로는
+  실패하지 않고, 실패 메시지와 `unknown_keys`에 같이 싣는다. 값은 싣지 않는다(`response`도 비움).
+- 대상: 모델을 돌려주는 모든 엔드포인트(`traffic.by_ic`·`flow`·`flow_all`·`incident`, `tollfee.*`,
+  `restarea.list_all`·`route_facilities`·`fuel_prices`·`weather`·`latest_weather`·`food_menus`·
+  `service_area_codes`·`locations`). `dict`를 그대로 돌려주는 엔드포인트는 원문을 그대로 주므로 대상이 아니다.
+- 파서마다 "모델 필드 → 원천 키" 표(`RowSchema`)를 두고 파서와 검사가 같은 표를 쓴다. 새 alias는 표에만 더한다.
+- `KrexClient(schema_drift="raise"|"warn")`, 기본 `"raise"`. `"warn"`은 `KrexSchemaDriftWarning`만 내고 결과를
+  돌려준다(그 필드는 None) — 수집을 멈출 수 없는 소비자용이다.
+- **동작 변경(계약 변경)**: 0405 실시간 소통의 모든 행에서 `vdsId`가 사라지면 예전에는 `vds_id=None`으로
+  받아들였고(2026-11-15 계약 "과거 응답의 필드 누락은 None") 이제는 `KrexSchemaDriftError`다. 현행 응답은 모든
+  행에 `vdsId`를 주므로, 전 행에서 사라지는 것은 바로 잡아야 할 형식 변경이다. 예전 동작이 필요하면
+  `schema_drift="warn"`(경고 + None).
+- `KrexSchemaDriftError.retryable`은 늘 `False`다. 같은 응답을 다시 받아도 같은 결정적 오류이므로 재시도하지
+  않는다(소비자는 `retryable`을 보고 재조회를 건너뛴다).
+- **미검증 표**: 실응답 표본을 뜨지 못한 표는 `verified=False`다(지금은 2026-12-02 HTTP 404인 통행료 두 표,
+  `tollfee.between_tollgates`·`tollgate_list`). 미검증 필드만 사라지면 모드와 무관하게 경고만 내고, 검증 필드와
+  함께 사라지면 메시지에 `[미검증]`, 예외의 `unverified_fields`에 실린다. 승격 절차는 `src/krex/_drift.py` 머리말.
+- 모든 형식 변경을 logger `krex`에 매번 WARNING으로 남긴다(키 이름만). `warnings` 기본 필터는 같은 위치 반복을
+  한 번만 보이기 때문이다.
+- 검사 제외(늘 None): `TrafficFlow.free_flow_speed`(현행 0405가 주지 않음), `RestAreaRouteFacility.representative_food`
+  (2026-12-02 실응답 99행 어디에도 `batchMenu`가 없다 — 원천이 더 주지 않는다).
+- **envelope 검사**: 성공 코드·양수 건수인데 선언 범위 안의 페이지(`(pageNo-1)*numOfRows < 건수`)가 비었으면 —
+  목록 키가 없거나 `null`·`""`·`[]`로 와도 — 빈 결과 대신 `KrexSchemaDriftError(code="ENVELOPE_DRIFT")`다
+  (`response=None`, `retryable=False`, 모드와 무관하게 예외). 마지막 페이지 너머의 빈 페이지만 정상 빈 결과다.
+- 0405 `flow_all()`은 형식 변경 검사를 행 파싱보다 먼저 한다 — 키 이름 변경이 일부 행 파싱 실패
+  (`KrexPartialParseError`, 소비자가 격리할 수 있는 오류)로 가려지지 않는다.
+- 휴게소 날씨(0508) 표는 2026-12-02 실응답(187행)으로 다시 대조했다(`tests/data/schema-drift/restWeatherList.json`).
+- 2026-12-02 실응답 표본(`tests/data/schema-drift/`: 0611·trafficIc·serviceAreaRoute·curStateStation·휴게소
+  표준데이터)으로 현재 alias 표가 원천 키 집합과 맞는지 오프라인으로 검사한다. #22 이전 파서(옛 이름만)를
+  새 판 응답에 돌리면 `KrexSchemaDriftError`가 난다는 회귀 시험을 둔다.
+
 ## 2026-12-02 — 휴게소 기준정보 새 필드 이름
 
 - `restarea.list_all()`(data.go.kr 표준 `tn_pubr_public_rest_area_api`)이 2026-09 기준일 판의 새 필드 이름을 읽는다:

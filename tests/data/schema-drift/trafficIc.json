@@ -1,0 +1,46 @@
+{
+ "count": 2,
+ "pageNo": 1,
+ "numOfRows": 3,
+ "pageSize": 1,
+ "trafficIc": [
+  {
+   "unitName": "서울",
+   "pageNo": null,
+   "numOfRows": null,
+   "tmType": "1",
+   "unitCode": "101 ",
+   "exDivCode": "00",
+   "exDivName": "도공",
+   "inoutType": "0",
+   "inoutName": "입구",
+   "tmName": "1시간",
+   "tcsType": "2",
+   "tcsName": "hi-pass",
+   "carType": "1",
+   "trafficAmout": "4773",
+   "sumTm": "18",
+   "sumDate": "20261202"
+  },
+  {
+   "unitName": "서울",
+   "pageNo": null,
+   "numOfRows": null,
+   "tmType": "1",
+   "unitCode": "101 ",
+   "exDivCode": "00",
+   "exDivName": "도공",
+   "inoutType": "1",
+   "inoutName": "출구",
+   "tmName": "1시간",
+   "tcsType": "2",
+   "tcsName": "hi-pass",
+   "carType": "1",
+   "trafficAmout": "4406",
+   "sumTm": "18",
+   "sumDate": "20261202"
+  }
+ ],
+ "message": "인증키가 유효합니다.",
+ "code": "SUCCESS"
+}

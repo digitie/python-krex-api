@@ -131,7 +131,10 @@ async def test_locations_calls_0124_and_keeps_leading_zero_codes() -> None:
 
 
 async def test_location_outside_korea_becomes_none() -> None:
-    row = {"unitCode": "009", "unitName": "x", "xValue": "0", "yValue": "0"}
+    row = {
+        "unitCode": "009", "unitName": "x", "xValue": "0", "yValue": "0",
+        "stdRestCd": None, "serviceAreaCode": None, "routeNo": None, "routeName": None,
+    }
     session = FakeSession(ex_payload([row]))
     client = KrexClient(ex_api_key="ex-key", retry_backoff=0, session=session)
 
