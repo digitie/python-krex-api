@@ -1,5 +1,12 @@
 # 변경 기록
 
+## 2026-12-02 — 휴게소 기준정보 새 필드 이름
+
+- `restarea.list_all()`(data.go.kr 표준 `tn_pubr_public_rest_area_api`)이 2026-09 기준일 판의 새 필드 이름을 읽는다:
+  `roadRouteNm`(노선)·`roadRouteDrc`(방향, 상행/하행)·`oltYn`(주유소)·`lpgYn`·`elctyYn`. 지금까지 옛 이름만 읽어
+  215개 휴게소 모두 노선·방향·주유/LPG/전기충전 여부가 `None`이었다. 옛 이름도 계속 읽는다.
+- 소비자 주의: 방향 값이 `상행`/`하행`이다(옛 표본은 `강릉방향` 같은 행선지형).
+
 ## 2026-11-27 — 휴게소 푸드메뉴·코드·기준정보
 
 - **깨는 변경**: `restarea.food_price()`와 `FoodPrice`를 지웠다. 경로 `/openapi/restinfo/restMenuList`는

@@ -1011,13 +1011,15 @@ def _rest_area(row: dict[str, Any]) -> RestArea:
     lon, lat = _wgs84_from_row(row)
     return RestArea(
         name=str(_required(row, "entrpsNm", "restAreaNm", "serviceAreaName")),
-        route_name=strip_or_none(_get(row, "routeNm", "routeName")),
-        direction=strip_or_none(_get(row, "directionContent", "direction")),
+        # data.go.kr 표준데이터는 2026-09 기준일 판부터 필드 이름을 바꿨다(`roadRouteNm`·`roadRouteDrc`·
+        # `oltYn`·`lpgYn`·`elctyYn`). 옛 이름도 계속 읽는다.
+        route_name=strip_or_none(_get(row, "roadRouteNm", "routeNm", "routeName")),
+        direction=strip_or_none(_get(row, "roadRouteDrc", "directionContent", "direction")),
         lat=lat,
         lon=lon,
-        has_gas_station=to_bool_yn(_get(row, "gasStnYn")),
-        has_lpg_station=to_bool_yn(_get(row, "lpgStnYn")),
-        has_ev_charger=to_bool_yn(_get(row, "evChargYn")),
+        has_gas_station=to_bool_yn(_get(row, "oltYn", "gasStnYn")),
+        has_lpg_station=to_bool_yn(_get(row, "lpgYn", "lpgStnYn")),
+        has_ev_charger=to_bool_yn(_get(row, "elctyYn", "evChargYn")),
         phone_number=strip_or_none(_get(row, "phoneNumber", "tel")),
         reference_date=to_date_or_none(_get(row, "referenceDate")),
         raw=row,

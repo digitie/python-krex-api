@@ -426,11 +426,13 @@ VDS별 통행속도와 콘존 정보(apiId `0405`). 같은 콘존에 여러 VDS 
 
 | 필드 | 설명 |
 |------|------|
-| `restAreaNm` | 휴게소명 |
-| `routeNm` | 노선명 |
-| `directionContent` | 방향 (상/하행) |
-| `lcLatitude` / `lcLongitude` | 위도/경도 |
-| `gasStnYn`, `lpgStnYn`, `evChargYn` | 주유소/LPG/전기충전 여부 |
+| `entrpsNm` (옛 `restAreaNm`) | 휴게소명 |
+| `roadRouteNm` (옛 `routeNm`) | 노선명 |
+| `roadRouteDrc` (옛 `directionContent`) | 방향 (상행/하행) |
+| `latitude` / `longitude` (옛 `lcLatitude` / `lcLongitude`) | 위도/경도 |
+| `oltYn`, `lpgYn`, `elctyYn` (옛 `gasStnYn`, `lpgStnYn`, `evChargYn`) | 주유소/LPG/전기충전 여부 |
+
+2026-09 기준일 판부터 괄호 밖 이름으로 온다(2026-12-02 실측). 파서는 두 이름을 다 읽는다.
 | `pharmacyYn`, `clinicYn` | 약국/의료시설 |
 | `phoneNumber` | 대표전화 |
 | `referenceDate` | 데이터 기준일 |
