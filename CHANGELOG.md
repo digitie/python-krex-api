@@ -1,5 +1,28 @@
 # 변경 기록
 
+## 2026-12-02 — 원천 형식 변경 감지(schema drift)
+
+- **형식 변경 감지**: 응답 행이 1개 이상인데, 모델이 원천에서 읽는 필드의 알려진 키(alias)가 **모든 행에서
+  하나도 없으면** `KrexSchemaDriftError`(`KrexParseError` 하위, `code="SCHEMA_DRIFT"`)를 낸다. 휴게소 표준데이터가
+  `routeNm`→`roadRouteNm`으로 이름을 바꿨을 때 215건이 오류 없이 None이 된 사고(#22)를 같은 부류까지 막는다.
+  키가 있고 값이 빈 것(`""`, null)·일부 행에서만 없는 희소 필드·0행 응답은 정상이다. 새 키가 보이는 것만으로는
+  실패하지 않고, 실패 메시지와 `unknown_keys`에 같이 싣는다. 값은 싣지 않는다(`response`도 비움).
+- 대상: 모델을 돌려주는 모든 엔드포인트(`traffic.by_ic`·`flow`·`flow_all`·`incident`, `tollfee.*`,
+  `restarea.list_all`·`route_facilities`·`fuel_prices`·`weather`·`latest_weather`·`food_menus`·
+  `service_area_codes`·`locations`). `dict`를 그대로 돌려주는 엔드포인트는 원문을 그대로 주므로 대상이 아니다.
+- 파서마다 "모델 필드 → 원천 키" 표(`RowSchema`)를 두고 파서와 검사가 같은 표를 쓴다. 새 alias는 표에만 더한다.
+- `KrexClient(schema_drift="raise"|"warn")`, 기본 `"raise"`. `"warn"`은 `KrexSchemaDriftWarning`만 내고 결과를
+  돌려준다(그 필드는 None) — 수집을 멈출 수 없는 소비자용이다.
+- **깨는 변경**: 0405 실시간 소통의 모든 행에서 `vdsId`가 사라지면 예전에는 `vds_id=None`이었고 이제는
+  `KrexSchemaDriftError`다(현행 응답은 모든 행에 `vdsId`를 준다). `"warn"`이면 예전 동작이다.
+- 검사 제외(늘 None): `TrafficFlow.free_flow_speed`(현행 0405가 주지 않음), `RestAreaRouteFacility.representative_food`
+  (2026-12-02 실응답 99행 어디에도 `batchMenu`가 없다 — 원천이 더 주지 않는다).
+- **envelope 검사**: 성공 코드·양수 건수인데 목록 키(EX `list` 등, data.go.kr `body.items`)가 통째로 없으면
+  빈 결과 대신 `KrexParseError(code="ENVELOPE_DRIFT")`다. `items: ""`처럼 키가 있고 빈 것은 그대로 빈 페이지다.
+- 2026-12-02 실응답 표본(`tests/data/schema-drift/`: 0611·trafficIc·serviceAreaRoute·curStateStation·휴게소
+  표준데이터)으로 현재 alias 표가 원천 키 집합과 맞는지 오프라인으로 검사한다. #22 이전 파서(옛 이름만)를
+  새 판 응답에 돌리면 `KrexSchemaDriftError`가 난다는 회귀 시험을 둔다.
+
 ## 2026-12-02 — 휴게소 기준정보 새 필드 이름
 
 - `restarea.list_all()`(data.go.kr 표준 `tn_pubr_public_rest_area_api`)이 2026-09 기준일 판의 새 필드 이름을 읽는다:

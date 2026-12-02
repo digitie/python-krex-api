@@ -116,6 +116,23 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+## 원천 형식 변경(schema drift)
+
+응답 행이 1개 이상이고, 모델이 원천에서 읽는 필드의 알려진 키가 **모든 행에서 하나도 없으면**
+`KrexSchemaDriftError`(`KrexParseError` 하위, `code="SCHEMA_DRIFT"`)다. 원천이 필드 이름을 바꿨다는
+뜻이며, 같은 응답을 다시 받아도 같으므로 재호출 근거가 아니다. 속성은 `endpoint`,
+`missing_fields`(`{모델 필드: (원천 키, ...)}`), `unknown_keys`(응답에서 처음 보는 키, 최대 20개)다.
+값과 원문(`response`)은 싣지 않는다.
+
+- 키가 있고 값이 빈 것(`""`, null)은 정상 결측이다.
+- 일부 행에서만 키가 없는 것은 희소 필드다.
+- 새 키가 생긴 것만으로는 실패하지 않는다.
+- 필수 필드(코드 등)가 없으면 예전처럼 행 파싱 실패(`failed to parse response record`)가 먼저 난다.
+- `KrexClient(schema_drift="warn")`이면 `KrexSchemaDriftWarning`만 내고 결과를 돌려준다(그 필드는 None).
+
+성공 코드와 양수 건수가 왔는데 목록 키(EX `list` 등, data.go.kr `body.items`)가 통째로 없으면
+`KrexParseError(code="ENVELOPE_DRIFT")`다. `items: ""`처럼 키가 있고 빈 것은 마지막 페이지 너머의 빈 페이지다.
+
 ## 진단과 키 보호
 
 키를 출력하지 말고 포털 종류와 설정 여부를 확인한다. EX와 공공포털은 각각

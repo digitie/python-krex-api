@@ -550,6 +550,8 @@ asyncio.run(main())
 - GeoJSON/GIS 경계용 좌표는 모델의 `lon`, `lat` 값을 명시적으로 `(lon, lat)` 순서로 전달하세요.
 - 응답의 `items.item`, `list`, `data`는 단일 `dict` 또는 `list[dict]` 양쪽을 처리합니다.
 - `count=0`은 `None`이 아니라 정수 `0`으로 보존해야 합니다.
+- 원천이 필드 이름을 바꾸면(모든 행에서 알려진 키가 사라지면) 조용히 None이 되지 않고 `KrexSchemaDriftError`입니다
+  ([error-codes.md](error-codes.md#원천-형식-변경schema-drift)). 새 이름은 `client.py`의 해당 `RowSchema` 표에 더합니다.
 - `NO_DATA`는 기본적으로 `KrexNotFoundError`입니다. 빈 결과로 받고 싶으면 `KrexClient(strict_no_data=False)`를 사용합니다.
 - 테스트 fixture의 숫자값은 실제 API처럼 문자열로 유지합니다. 그래야 변환 경계가 검증됩니다.
 

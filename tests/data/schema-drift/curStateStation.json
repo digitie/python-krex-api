@@ -1,0 +1,61 @@
+{
+ "count": 226,
+ "list": [
+  {
+   "direction": "부산",
+   "pageNo": null,
+   "numOfRows": null,
+   "routeName": "경부선",
+   "serviceAreaCode": "B00001",
+   "serviceAreaName": "서울만남(부산)주유소",
+   "telNo": "02-573-7430",
+   "routeCode": "0010",
+   "oilCompany": "AD",
+   "lpgYn": "Y",
+   "gasolinePrice": "1,864원",
+   "diselPrice": "1,853원",
+   "lpgPrice": "1,268원",
+   "serviceAreaCode2": "000002",
+   "svarAddr": "서울시 서초구 원지동10-16"
+  },
+  {
+   "direction": "부산",
+   "pageNo": null,
+   "numOfRows": null,
+   "routeName": "경부선",
+   "serviceAreaCode": "B00002",
+   "serviceAreaName": "기흥(부산)주유소",
+   "telNo": "031-286-5185",
+   "routeCode": "0010",
+   "oilCompany": "AD",
+   "lpgYn": "Y",
+   "gasolinePrice": "1,837원",
+   "diselPrice": "1,828원",
+   "lpgPrice": "1,169원",
+   "serviceAreaCode2": "000006",
+   "svarAddr": "경기도 용인시 기흥읍공세리 277-7"
+  },
+  {
+   "direction": "부산",
+   "pageNo": null,
+   "numOfRows": null,
+   "routeName": "경부선",
+   "serviceAreaCode": "B00014",
+   "serviceAreaName": "안성(부산)주유소",
+   "telNo": "031-651-5385",
+   "routeCode": "0010",
+   "oilCompany": "AD",
+   "lpgYn": "Y",
+   "gasolinePrice": "1,835원",
+   "diselPrice": "1,823원",
+   "lpgPrice": "1,160원",
+   "serviceAreaCode2": "000010",
+   "svarAddr": "경기 안성시 원곡면반제리 137-3"
+  }
+ ],
+ "pageNo": 1,
+ "numOfRows": 3,
+ "pageSize": 76,
+ "message": "인증키가 유효합니다.",
+ "code": "SUCCESS"
+}

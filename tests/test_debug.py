@@ -36,6 +36,7 @@ async def test_debug_call_returns_request_response_and_typed_result() -> None:
         ex_payload(
             [
                 {
+                    "vdsId": None,
                     "conzoneId": "0010CZE010",
                     "conzoneName": "서울-수원",
                     "routeNo": "0010",
@@ -70,7 +71,11 @@ async def test_async_debug_call_returns_result() -> None:
     client = KrexClient(
         ex_api_key="secret-key",
         retry_backoff=0,
-        session=FakeSession(ex_payload([{"conzoneId": "A", "speed": "1"}])),
+        session=FakeSession(ex_payload([{
+            "conzoneId": "A", "speed": "1",
+            "vdsId": None, "conzoneName": None, "routeName": None,
+            "dirType": None, "congestionLevel": None, "updTime": None, "routeNo": None,
+        }])),
     )
 
     run = await client.debug_call("traffic.flow", route_no="0010")

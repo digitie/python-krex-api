@@ -337,6 +337,12 @@ def _normalize_ex_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
         total_count = to_int_or_none(_first_present(payload, "count", "totalCount"))
     except ValueError as exc:
         raise KrexParseError(str(exc), response=payload, params=params) from exc
+    if not items and total_count and not _has_ex_list(payload):
+        # 성공 코드·양수 건수인데 목록 키가 통째로 없다 — 빈 결과가 아니라 envelope 형식 변경이다.
+        raise KrexParseError(
+            "data.ex.co.kr response reported rows but contained no list field",
+            code="ENVELOPE_DRIFT", response=payload, params=params,
+        )
     return NormalizedPayload(
         items=items,
         page_no=page_no,
@@ -364,6 +370,7 @@ def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
     if code != "00":
         _raise_go_code(code, message, payload, params)
 
+    has_items = "items" in body
     raw_items = body.get("items", [])
     if isinstance(raw_items, dict) and "item" in raw_items:
         raw_items = raw_items["item"]
@@ -377,6 +384,13 @@ def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
         total_count = to_int_or_none(body.get("totalCount"))
     except ValueError as exc:
         raise KrexParseError(str(exc), response=payload, params=params) from exc
+    if not items and total_count and not has_items:
+        # resultCode 00·양수 totalCount인데 body에 items 키가 없다 — envelope 형식 변경이다.
+        # (`items: ""`처럼 키가 있고 비어 있는 것은 마지막 페이지 너머의 정상 빈 페이지다.)
+        raise KrexParseError(
+            "data.go.kr response reported rows but body contained no items field",
+            code="ENVELOPE_DRIFT", response=payload, params=params,
+        )
     return NormalizedPayload(
         items=items,
         page_no=page_no,
@@ -386,22 +400,33 @@ def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
     )
 
 
+_EX_LIST_KEYS = ("list", "List", "data", "items", "item", "realTimeSMSList")
+_EX_META_KEYS = frozenset({"code", "message", "count", "pageNo", "numOfRows", "pageSize"})
+
+
 def _ex_items(payload: dict[str, Any]) -> Any:
-    for key in ("list", "List", "data", "items", "item", "realTimeSMSList"):
+    for key in _EX_LIST_KEYS:
         value = payload.get(key)
         if value is not None:
             return value
-    metadata_keys = {"code", "message", "count", "pageNo", "numOfRows", "pageSize"}
     candidates = [
         value
         for key, value in payload.items()
-        if key not in metadata_keys and isinstance(value, list)
+        if key not in _EX_META_KEYS and isinstance(value, list)
     ]
     if len(candidates) > 1:
         raise KrexParseError(
             "ambiguous EX payload: multiple top-level list fields", response=payload
         )
     return candidates[0] if candidates else []
+
+
+def _has_ex_list(payload: dict[str, Any]) -> bool:
+    if any(key in payload for key in _EX_LIST_KEYS):
+        return True
+    return any(
+        isinstance(value, list) for key, value in payload.items() if key not in _EX_META_KEYS
+    )
 
 
 def _first_present(payload: dict[str, Any], *keys: str) -> Any:

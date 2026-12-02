@@ -15,6 +15,7 @@ from ._convert import (
     to_float_or_none,
     to_int_or_none,
 )
+from ._drift import RowSchema, SchemaDriftMode, check_schema_drift, validate_schema_drift_mode
 from ._env import get_local_env_value
 from ._http import DEFAULT_MAX_RPS, KrexHttp, NormalizedPayload, normalize_api_key
 from ._ratelimit import AsyncTokenBucket
@@ -93,7 +94,15 @@ class KrexClient:
         session: Any | None = None,
         max_rps: float = DEFAULT_MAX_RPS,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        """`schema_drift`: 원천 필드 키가 한 페이지의 모든 행에서 사라졌을 때의 처리.
+
+        기본 ``"raise"``는 :class:`~krex.KrexSchemaDriftError`(``KrexParseError`` 하위)를 낸다.
+        ``"warn"``은 :class:`~krex.KrexSchemaDriftWarning` 경고만 내고 결과를 돌려준다 — 그
+        필드는 None으로 채워지므로 수집을 멈출 수 없는 소비자만 쓴다.
+        """
+        self.schema_drift = validate_schema_drift_mode(schema_drift)
         self.ex_api_key = normalize_api_key(ex_api_key) or normalize_api_key(
             get_local_env_value("KEX_EX_API_KEY")
         )
@@ -192,6 +201,7 @@ class KrexClient:
         path: str,
         params: dict[str, Any],
         parser: Callable[[dict[str, Any]], T],
+        schema: RowSchema | None = None,
     ) -> Page[T]:
         try:
             try:
@@ -200,7 +210,10 @@ class KrexClient:
                 if self.strict_no_data:
                     raise
                 return Page(items=())
-            return _parse_page(payload, parser)
+            page = _parse_page(payload, parser)
+            if schema is not None:
+                check_schema_drift(payload.items, schema, endpoint=path, mode=self.schema_drift)
+            return page
         except KrexError as exc:
             self._http.protect_error(exc)
             raise exc from None
@@ -210,6 +223,7 @@ class KrexClient:
         url: str,
         params: dict[str, Any],
         parser: Callable[[dict[str, Any]], T],
+        schema: RowSchema | None = None,
         *,
         standard: bool = False,
     ) -> Page[T]:
@@ -220,7 +234,10 @@ class KrexClient:
                 if self.strict_no_data:
                     raise
                 return Page(items=())
-            return _parse_page(payload, parser)
+            page = _parse_page(payload, parser)
+            if schema is not None:
+                check_schema_drift(payload.items, schema, endpoint=url, mode=self.schema_drift)
+            return page
         except KrexError as exc:
             self._http.protect_error(exc)
             raise exc from None
@@ -257,6 +274,7 @@ class TrafficService:
                     "pageNo": page_no,
                 },
                 _traffic_by_ic,
+                _TRAFFIC_BY_IC,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -351,6 +369,11 @@ class TrafficService:
                     raise
                 return Page(items=(), total_count=0)
             page = _parse_traffic_flow_page(payload)
+            check_schema_drift(
+                payload.items, _TRAFFIC_FLOW,
+                endpoint="/openapi/odtraffic/trafficAmountByRealtime",
+                mode=self._client.schema_drift,
+            )
             return Page(items=page.items, total_count=page.total_count, raw=page.raw)
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -379,6 +402,7 @@ class TrafficService:
                         "pageNo": page_no,
                     },
                     _incident,
+                    _INCIDENT,
                 )
             )
         except KrexError as exc:
@@ -432,6 +456,7 @@ class TollfeeService:
                     "pageNo": page_no,
                 },
                 _toll_fee,
+                _TOLL_FEE,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -443,6 +468,7 @@ class TollfeeService:
                 "/openapi/business/openapibusinessunit",
                 {"numOfRows": num_of_rows, "pageNo": page_no},
                 _tollgate,
+                _TOLLGATE,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -477,6 +503,7 @@ class RestareaService:
                     "pageNo": page_no,
                 },
                 _rest_area_route_facility,
+                _REST_AREA_ROUTE_FACILITY,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -500,6 +527,7 @@ class RestareaService:
                     "pageNo": page_no,
                 },
                 _rest_area,
+                _REST_AREA,
                 standard=True,
             )
         except KrexError as exc:
@@ -517,6 +545,7 @@ class RestareaService:
                 "/openapi/restinfo/restWeatherList",
                 {"sdate": _format_sdate(sdate), "stdHour": _format_hour(std_hour)},
                 parse_rest_area_weather,
+                _REST_AREA_WEATHER,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -582,6 +611,7 @@ class RestareaService:
                     "pageNo": page_no,
                 },
                 _rest_area_food_menu,
+                _REST_AREA_FOOD_MENU,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -602,6 +632,7 @@ class RestareaService:
                 "/openapi/restinfo/hiwaySvarInfoList",
                 {"svarCd": std_rest_code, "routeCd": route_code},
                 _rest_area_code,
+                _REST_AREA_CODE,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -624,6 +655,7 @@ class RestareaService:
                 "/openapi/locationinfo/locationinfoRest",
                 {"routeNo": route_no, "numOfRows": num_of_rows, "pageNo": page_no},
                 _rest_area_location,
+                _REST_AREA_LOCATION,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -655,6 +687,7 @@ class RestareaService:
                     "pageNo": page_no,
                 },
                 _rest_area_fuel_price,
+                _REST_AREA_FUEL_PRICE,
             )
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -859,16 +892,228 @@ def _validate_realtime_sms_page(page: Page[Incident]) -> Page[Incident]:
     return page
 
 
+# --- 원천 키 표 -------------------------------------------------------------------
+# 파서마다 "모델 필드 → 원천 키(alias)" 표 하나를 두고 파서와 형식 변경 검사가 같이 쓴다
+# (`_drift.py`). 새 alias는 표에만 더한다. 2026-12-02 실응답으로 키 집합을 대조했다
+# (`tests/data/schema-drift/`).
+
+_TRAFFIC_BY_IC = RowSchema({
+    "collected_date": ("stdDate", "collectedDate", "sumDate"),
+    "collected_time": ("stdTime", "collectedTime", "sumTm"),
+    "unit_code": ("unitCode",),
+    "unit_name": ("unitName",),
+    "in_out": ("inOutType", "inoutType"),
+    "tcs_type": ("tcsType",),
+    "car_type": ("carType",),
+    "traffic_volume": ("trafficVol", "trafficVolume", "trafficAmout"),
+})
+
+_TRAFFIC_FLOW = RowSchema(
+    {
+        "vds_id": ("vdsId",),
+        "conzone_id": ("conzoneId", "conzoneID"),
+        "conzone_name": ("conzoneName",),
+        "route_no": ("routeNo",),
+        "route_name": ("routeName",),
+        # 현행 `updownTypeCode`(S/E)와 과거 `dirType`/`directionCode`.
+        "direction": ("updownTypeCode", "dirType", "directionCode"),
+        "speed": ("speed", "avgSpeed"),
+        "free_flow_speed": ("tmFreeFlow", "freeFlowSpeed"),
+        # 현행 `grade`와 과거 `congestionLevel`/`conzoneGrade`.
+        "congestion_level": ("grade", "congestionLevel", "conzoneGrade"),
+        # 현행 `stdDate`+`stdHour`와 과거 `updTime` 계열.
+        "updated_at": ("stdDate", "stdHour", "updTime", "updateTime", "updatedAt"),
+    },
+    # 현행 0405는 자유속도를 주지 않는다(endpoints.md, 2026-09-19 공식 메타데이터) — 늘 None.
+    optional=frozenset({"free_flow_speed"}),
+)
+
+_INCIDENT = RowSchema({
+    "occurred_date": ("accDate",),
+    "occurred_time": ("accHour",),
+    "incident_type": ("accType",),
+    "incident_type_code": ("accTypeCode",),
+    "direction": ("startEndTypeCode",),
+    "message": ("smsText",),
+    "point_name": ("accPointNM",),
+    "route_no": ("nosunNM",),
+    "route_name": ("roadNM",),
+    "process_status": ("accProcessNM",),
+    "process_status_code": ("accProcessCode",),
+    "latitude": ("latitude",),
+    # 포털 명세상 '돌발시작이정경도'(경도)가 `altitude` 키로 내려온다. 고도가 아니다.
+    "longitude": ("altitude",),
+    "congestion_length": ("lateLength",),
+    "series_no": ("seriesNM",),
+})
+
+_TOLL_FEE = RowSchema({
+    "start_unit_code": ("startUnitCode",),
+    "start_unit_name": ("startUnitName",),
+    "end_unit_code": ("endUnitCode",),
+    "end_unit_name": ("endUnitName",),
+    "car_type": ("carType",),
+    "discount_type": ("discountType",),
+    "route_count": ("routeCount",),
+    "total_length_km": ("totalLength", "totalLengthKm"),
+    "travel_time_min": ("travelTime", "travelTimeMin"),
+    "toll_fee": ("tollFee",),
+    "toll_fee_night": ("tollFeeNight",),
+    "toll_fee_rush": ("tollFeeRush",),
+})
+
+_TOLLGATE = RowSchema({
+    "unit_code": ("unitCode",),
+    "unit_name": ("unitName",),
+    "route_no": ("routeNo",),
+    "route_name": ("routeName",),
+    "ex_div_code": ("exDivCode",),
+    "x": ("xValue", "x"),
+    "y": ("yValue", "y"),
+    "head_office_code": ("headOfficeCode",),
+    "branch_office_code": ("branchOfficeCode",),
+})
+
+_REST_AREA = RowSchema({
+    "name": ("entrpsNm", "restAreaNm", "serviceAreaName"),
+    # data.go.kr 표준데이터는 2026-09 기준일 판부터 필드 이름을 바꿨다
+    # (`roadRouteNm`·`roadRouteDrc`·`oltYn`·`lpgYn`·`elctyYn`). 옛 이름도 계속 읽는다.
+    "route_name": ("roadRouteNm", "routeNm", "routeName"),
+    "direction": ("roadRouteDrc", "directionContent", "direction"),
+    "lat": ("lat", "latitude", "lcLatitude", "위도", "ycoord"),
+    "lon": ("lon", "longitude", "lng", "lcLongitude", "경도", "xcoord"),
+    "has_gas_station": ("oltYn", "gasStnYn"),
+    "has_lpg_station": ("lpgYn", "lpgStnYn"),
+    "has_ev_charger": ("elctyYn", "evChargYn"),
+    "phone_number": ("phoneNumber", "tel"),
+    "reference_date": ("referenceDate",),
+})
+
+_REST_AREA_ROUTE_FACILITY = RowSchema(
+    {
+        "route_code": ("routeCode",),
+        "service_area_code": ("serviceAreaCode",),
+        "service_area_code2": ("serviceAreaCode2",),
+        "route_name": ("routeName",),
+        "direction": ("direction",),
+        "service_area_name": ("serviceAreaName",),
+        "phone_number": ("telNo", "phoneNumber", "tel"),
+        "address": ("svarAddr", "addr", "address"),
+        "brand": ("brand",),
+        "convenience": ("convenience",),
+        "has_maintenance": ("maintenanceYn",),
+        "is_truck_rest_area": ("truckSaYn",),
+        "representative_food": ("batchMenu", "representativeFood"),
+    },
+    # 2026-12-02 실응답 99행 어디에도 `batchMenu`가 없다(대체 키도 없음) — 원천이 대표음식을
+    # 더 주지 않는 것으로 본다. 늘 None이다. 대표음식은 0502 `food_menus()`의 `is_best`로 본다.
+    optional=frozenset({"representative_food"}),
+)
+
+_REST_AREA_FUEL_PRICE = RowSchema({
+    "route_code": ("routeCode",),
+    "service_area_code": ("serviceAreaCode",),
+    "service_area_code2": ("serviceAreaCode2",),
+    "route_name": ("routeName",),
+    "direction": ("direction",),
+    "oil_company": ("oilCompany",),
+    "has_lpg": ("lpgYn",),
+    "service_area_name": ("serviceAreaName",),
+    "phone_number": ("telNo", "phoneNumber", "tel"),
+    "address": ("svarAddr", "addr", "address"),
+    "gasoline_price": ("gasolinePrice",),
+    "diesel_price": ("diselPrice", "dieselPrice"),
+    "lpg_price": ("lpgPrice",),
+})
+
+_REST_AREA_WEATHER = RowSchema({
+    "x": ("xValue", "x"),
+    "y": ("yValue", "y"),
+    "sdate": ("sdate",),
+    "std_hour": ("stdHour",),
+    "unit_code": ("unitCode",),
+    "unit_name": ("unitName",),
+    "route_no": ("routeNo",),
+    "route_name": ("routeName",),
+    "direction_code": ("updownTypeCode", "directionCode"),
+    "address": ("svarAddr", "addr", "address"),
+    "measurement_station": ("measurement", "measurementStation"),
+    "weather": ("weatherContents", "weather"),
+    "temperature": ("tempValue", "temperature"),
+    "humidity": ("humidityValue", "humidity"),
+    "wind_speed": ("windValue", "windSpeed"),
+    "wind_direction_code": ("windContents", "windDirectionCode"),
+    "rainfall": ("rainfallValue", "rainfall"),
+    "rainfall_strength": (
+        "rainfallstrengthValue", "rainfallStrengthValue", "rainfallStrength",
+    ),
+    "new_snow": ("newsnowValue", "newSnow"),
+    "snow": ("snowValue", "snow"),
+    "cloud": ("cloudValue", "cloud"),
+    "dew_point": ("dewValue", "dewPoint"),
+})
+
+_REST_AREA_FOOD_MENU = RowSchema({
+    "std_rest_code": ("stdRestCd",),
+    "rest_area_name": ("stdRestNm",),
+    "rest_code": ("restCd",),
+    "seq": ("seq",),
+    "food_name": ("foodNm",),
+    "price": ("foodCost",),
+    "description": ("etc",),
+    "ingredients": ("foodMaterial",),
+    "is_recommended": ("recommendyn",),
+    "is_best": ("bestfoodyn",),
+    "is_premium": ("premiumyn",),
+    "season": ("seasonMenu",),
+    "app_listed": ("app",),
+    "route_code": ("routeCd",),
+    "route_name": ("routeNm",),
+    "address": ("svarAddr",),
+    "menu_updated_on": ("lastDtime",),
+    "source_updated_on": ("lsttmAltrDttm",),
+})
+
+_REST_AREA_CODE = RowSchema({
+    "std_rest_code": ("svarCd",),
+    "name": ("svarNm",),
+    "facility_class": ("svarGsstClssCd",),
+    "direction": ("gudClssCd",),
+    "route_code": ("routeCd",),
+    "route_name": ("routeNm",),
+    "service_area_code": ("bsopAdtnlFcltCd",),
+    "address": ("svarAddr",),
+    "postal_code": ("pstnoCd",),
+    "phone_number": ("rprsTelNo",),
+    "head_office_code": ("hdqrCd",),
+    "head_office_name": ("hdqrNm",),
+    "branch_office_code": ("mtnofCd",),
+    "branch_office_name": ("mtnofNm",),
+})
+
+_REST_AREA_LOCATION = RowSchema({
+    "x": ("xValue",),
+    "y": ("yValue",),
+    "unit_code": ("unitCode",),
+    "unit_name": ("unitName",),
+    "std_rest_code": ("stdRestCd",),
+    "service_area_code": ("serviceAreaCode",),
+    "route_no": ("routeNo",),
+    "route_name": ("routeName",),
+})
+
+
 def _traffic_by_ic(row: dict[str, Any]) -> TrafficByIc:
+    s = _TRAFFIC_BY_IC
     return TrafficByIc(
-        collected_date=to_date_or_none(_get(row, "stdDate", "collectedDate", "sumDate")),
-        collected_time=strip_or_none(_get(row, "stdTime", "collectedTime", "sumTm")),
-        unit_code=str(_required(row, "unitCode")).strip(),
-        unit_name=strip_or_none(_get(row, "unitName")),
-        in_out=_enum_or_none(IOType, _get(row, "inOutType", "inoutType")),
-        tcs_type=_enum_or_none(TCSType, _get(row, "tcsType")),
-        car_type=_enum_or_none(CarType, _get(row, "carType")),
-        traffic_volume=to_int_or_none(_get(row, "trafficVol", "trafficVolume", "trafficAmout")),
+        collected_date=to_date_or_none(_get(row, *s["collected_date"])),
+        collected_time=strip_or_none(_get(row, *s["collected_time"])),
+        unit_code=str(_required(row, *s["unit_code"])).strip(),
+        unit_name=strip_or_none(_get(row, *s["unit_name"])),
+        in_out=_enum_or_none(IOType, _get(row, *s["in_out"])),
+        tcs_type=_enum_or_none(TCSType, _get(row, *s["tcs_type"])),
+        car_type=_enum_or_none(CarType, _get(row, *s["car_type"])),
+        traffic_volume=to_int_or_none(_get(row, *s["traffic_volume"])),
         raw=row,
     )
 
@@ -902,7 +1147,9 @@ def _parse_traffic_flow_page(payload: NormalizedPayload) -> Page[TrafficFlow]:
 
 
 def _traffic_flow(row: dict[str, Any]) -> TrafficFlow:
-    conzone_id = strip_or_none(_required(row, "conzoneId", "conzoneID"))
+    # 방향·등급·시각은 현행 키와 과거 키의 해석이 달라 아래에서 키별로 읽는다(`_TRAFFIC_FLOW` 주석).
+    s = _TRAFFIC_FLOW
+    conzone_id = strip_or_none(_required(row, *s["conzone_id"]))
     direction: FlowDirection | Direction | None = _enum_or_none(
         Direction, _get(row, "dirType", "directionCode")
     )
@@ -929,18 +1176,18 @@ def _traffic_flow(row: dict[str, Any]) -> TrafficFlow:
         ):
             raise ValueError("traffic flow stdDate/stdHour must be YYYYMMDD/HHMM")
         updated_at = datetime.strptime(day + hour, "%Y%m%d%H%M").strftime("%Y%m%d%H%M")
-    speed = to_float_or_none(_get(row, "speed", "avgSpeed"))
+    speed = to_float_or_none(_get(row, *s["speed"]))
     if speed is not None and speed < 0:
         speed = None
     return TrafficFlow(
-        vds_id=strip_or_none(_get(row, "vdsId")),
+        vds_id=strip_or_none(_get(row, *s["vds_id"])),
         conzone_id=conzone_id,
-        conzone_name=strip_or_none(_get(row, "conzoneName")),
-        route_no=strip_or_none(_get(row, "routeNo")),
-        route_name=strip_or_none(_get(row, "routeName")),
+        conzone_name=strip_or_none(_get(row, *s["conzone_name"])),
+        route_no=strip_or_none(_get(row, *s["route_no"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
         direction=direction,
         speed=speed,
-        free_flow_speed=to_float_or_none(_get(row, "tmFreeFlow", "freeFlowSpeed")),
+        free_flow_speed=to_float_or_none(_get(row, *s["free_flow_speed"])),
         congestion_level=congestion_level,
         updated_at=updated_at,
         raw=row,
@@ -948,118 +1195,122 @@ def _traffic_flow(row: dict[str, Any]) -> TrafficFlow:
 
 
 def _incident(row: dict[str, Any]) -> Incident:
+    s = _INCIDENT
     return Incident(
-        occurred_date=strip_or_none(_get(row, "accDate")),
-        occurred_time=strip_or_none(_get(row, "accHour")),
-        incident_type=strip_or_none(_get(row, "accType")),
-        incident_type_code=strip_or_none(_get(row, "accTypeCode")),
-        direction=strip_or_none(_get(row, "startEndTypeCode")),
-        message=strip_or_none(_get(row, "smsText")),
-        point_name=strip_or_none(_get(row, "accPointNM")),
-        route_no=strip_or_none(_get(row, "nosunNM")),
-        route_name=strip_or_none(_get(row, "roadNM")),
-        process_status=strip_or_none(_get(row, "accProcessNM")),
-        process_status_code=strip_or_none(_get(row, "accProcessCode")),
-        latitude=to_float_or_none(_get(row, "latitude")),
-        # 포털 명세상 '돌발시작이정경도'(경도)가 `altitude` 키로 내려온다.
-        # 키 이름만 보고 고도로 오해하지 말 것.
-        longitude=to_float_or_none(_get(row, "altitude")),
-        congestion_length=to_float_or_none(_get(row, "lateLength")),
-        series_no=to_int_or_none(_get(row, "seriesNM")),
+        occurred_date=strip_or_none(_get(row, *s["occurred_date"])),
+        occurred_time=strip_or_none(_get(row, *s["occurred_time"])),
+        incident_type=strip_or_none(_get(row, *s["incident_type"])),
+        incident_type_code=strip_or_none(_get(row, *s["incident_type_code"])),
+        direction=strip_or_none(_get(row, *s["direction"])),
+        message=strip_or_none(_get(row, *s["message"])),
+        point_name=strip_or_none(_get(row, *s["point_name"])),
+        route_no=strip_or_none(_get(row, *s["route_no"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        process_status=strip_or_none(_get(row, *s["process_status"])),
+        process_status_code=strip_or_none(_get(row, *s["process_status_code"])),
+        latitude=to_float_or_none(_get(row, *s["latitude"])),
+        longitude=to_float_or_none(_get(row, *s["longitude"])),
+        congestion_length=to_float_or_none(_get(row, *s["congestion_length"])),
+        series_no=to_int_or_none(_get(row, *s["series_no"])),
         raw=row,
     )
 
 
 def _toll_fee(row: dict[str, Any]) -> TollFee:
+    s = _TOLL_FEE
     return TollFee(
-        start_unit_code=str(_required(row, "startUnitCode")),
-        start_unit_name=strip_or_none(_get(row, "startUnitName")),
-        end_unit_code=str(_required(row, "endUnitCode")),
-        end_unit_name=strip_or_none(_get(row, "endUnitName")),
-        car_type=_enum_or_none(CarType, _get(row, "carType")),
-        discount_type=_enum_or_none(DiscountType, _get(row, "discountType")),
-        route_count=to_int_or_none(_get(row, "routeCount")),
-        total_length_km=to_float_or_none(_get(row, "totalLength", "totalLengthKm")),
-        travel_time_min=to_int_or_none(_get(row, "travelTime", "travelTimeMin")),
-        toll_fee=to_int_or_none(_get(row, "tollFee")),
-        toll_fee_night=to_int_or_none(_get(row, "tollFeeNight")),
-        toll_fee_rush=to_int_or_none(_get(row, "tollFeeRush")),
+        start_unit_code=str(_required(row, *s["start_unit_code"])),
+        start_unit_name=strip_or_none(_get(row, *s["start_unit_name"])),
+        end_unit_code=str(_required(row, *s["end_unit_code"])),
+        end_unit_name=strip_or_none(_get(row, *s["end_unit_name"])),
+        car_type=_enum_or_none(CarType, _get(row, *s["car_type"])),
+        discount_type=_enum_or_none(DiscountType, _get(row, *s["discount_type"])),
+        route_count=to_int_or_none(_get(row, *s["route_count"])),
+        total_length_km=to_float_or_none(_get(row, *s["total_length_km"])),
+        travel_time_min=to_int_or_none(_get(row, *s["travel_time_min"])),
+        toll_fee=to_int_or_none(_get(row, *s["toll_fee"])),
+        toll_fee_night=to_int_or_none(_get(row, *s["toll_fee_night"])),
+        toll_fee_rush=to_int_or_none(_get(row, *s["toll_fee_rush"])),
         raw=row,
     )
 
 
 def _tollgate(row: dict[str, Any]) -> Tollgate:
-    x = to_float_or_none(_get(row, "xValue", "x"))
-    y = to_float_or_none(_get(row, "yValue", "y"))
+    s = _TOLLGATE
+    x = to_float_or_none(_get(row, *s["x"]))
+    y = to_float_or_none(_get(row, *s["y"]))
     raw_coordinate = _raw_coordinate(x, y)
     return Tollgate(
-        unit_code=str(_required(row, "unitCode")),
-        unit_name=str(_required(row, "unitName")),
-        route_no=strip_or_none(_get(row, "routeNo")),
-        route_name=strip_or_none(_get(row, "routeName")),
-        ex_div_code=strip_or_none(_get(row, "exDivCode")),
+        unit_code=str(_required(row, *s["unit_code"])),
+        unit_name=str(_required(row, *s["unit_name"])),
+        route_no=strip_or_none(_get(row, *s["route_no"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        ex_div_code=strip_or_none(_get(row, *s["ex_div_code"])),
         x=x,
         y=y,
-        head_office_code=strip_or_none(_get(row, "headOfficeCode")),
-        branch_office_code=strip_or_none(_get(row, "branchOfficeCode")),
+        head_office_code=strip_or_none(_get(row, *s["head_office_code"])),
+        branch_office_code=strip_or_none(_get(row, *s["branch_office_code"])),
         raw=row,
         raw_coordinate=raw_coordinate,
     )
 
 
 def _rest_area(row: dict[str, Any]) -> RestArea:
-    lon, lat = _wgs84_from_row(row)
+    s = _REST_AREA
+    lon, lat = _wgs84_from_lon_lat(
+        to_float_or_none(_get(row, *s["lon"])), to_float_or_none(_get(row, *s["lat"]))
+    )
     return RestArea(
-        name=str(_required(row, "entrpsNm", "restAreaNm", "serviceAreaName")),
-        # data.go.kr 표준데이터는 2026-09 기준일 판부터 필드 이름을 바꿨다
-        # (`roadRouteNm`·`roadRouteDrc`·`oltYn`·`lpgYn`·`elctyYn`). 옛 이름도 계속 읽는다.
-        route_name=strip_or_none(_get(row, "roadRouteNm", "routeNm", "routeName")),
-        direction=strip_or_none(_get(row, "roadRouteDrc", "directionContent", "direction")),
+        name=str(_required(row, *s["name"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        direction=strip_or_none(_get(row, *s["direction"])),
         lat=lat,
         lon=lon,
-        has_gas_station=to_bool_yn(_get(row, "oltYn", "gasStnYn")),
-        has_lpg_station=to_bool_yn(_get(row, "lpgYn", "lpgStnYn")),
-        has_ev_charger=to_bool_yn(_get(row, "elctyYn", "evChargYn")),
-        phone_number=strip_or_none(_get(row, "phoneNumber", "tel")),
-        reference_date=to_date_or_none(_get(row, "referenceDate")),
+        has_gas_station=to_bool_yn(_get(row, *s["has_gas_station"])),
+        has_lpg_station=to_bool_yn(_get(row, *s["has_lpg_station"])),
+        has_ev_charger=to_bool_yn(_get(row, *s["has_ev_charger"])),
+        phone_number=strip_or_none(_get(row, *s["phone_number"])),
+        reference_date=to_date_or_none(_get(row, *s["reference_date"])),
         raw=row,
     )
 
 
 def _rest_area_route_facility(row: dict[str, Any]) -> RestAreaRouteFacility:
+    s = _REST_AREA_ROUTE_FACILITY
     return RestAreaRouteFacility(
-        route_code=strip_or_none(_get(row, "routeCode")),
-        service_area_code=str(_required(row, "serviceAreaCode")),
-        service_area_code2=strip_or_none(_get(row, "serviceAreaCode2")),
-        route_name=strip_or_none(_get(row, "routeName")),
-        direction=strip_or_none(_get(row, "direction")),
-        service_area_name=strip_or_none(_get(row, "serviceAreaName")),
-        phone_number=strip_or_none(_get(row, "telNo", "phoneNumber", "tel")),
-        address=strip_or_none(_get(row, "svarAddr", "addr", "address")),
-        brand=strip_or_none(_get(row, "brand")),
-        convenience=strip_or_none(_get(row, "convenience")),
-        has_maintenance=to_bool_yn(_get(row, "maintenanceYn")),
-        is_truck_rest_area=to_bool_yn(_get(row, "truckSaYn")),
-        representative_food=strip_or_none(_get(row, "batchMenu", "representativeFood")),
+        route_code=strip_or_none(_get(row, *s["route_code"])),
+        service_area_code=str(_required(row, *s["service_area_code"])),
+        service_area_code2=strip_or_none(_get(row, *s["service_area_code2"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        direction=strip_or_none(_get(row, *s["direction"])),
+        service_area_name=strip_or_none(_get(row, *s["service_area_name"])),
+        phone_number=strip_or_none(_get(row, *s["phone_number"])),
+        address=strip_or_none(_get(row, *s["address"])),
+        brand=strip_or_none(_get(row, *s["brand"])),
+        convenience=strip_or_none(_get(row, *s["convenience"])),
+        has_maintenance=to_bool_yn(_get(row, *s["has_maintenance"])),
+        is_truck_rest_area=to_bool_yn(_get(row, *s["is_truck_rest_area"])),
+        representative_food=strip_or_none(_get(row, *s["representative_food"])),
         raw=row,
     )
 
 
 def _rest_area_fuel_price(row: dict[str, Any]) -> RestAreaFuelPrice:
+    s = _REST_AREA_FUEL_PRICE
     return RestAreaFuelPrice(
-        route_code=strip_or_none(_get(row, "routeCode")),
-        service_area_code=str(_required(row, "serviceAreaCode")),
-        service_area_code2=strip_or_none(_get(row, "serviceAreaCode2")),
-        route_name=strip_or_none(_get(row, "routeName")),
-        direction=strip_or_none(_get(row, "direction")),
-        oil_company=strip_or_none(_get(row, "oilCompany")),
-        has_lpg=to_bool_yn(_get(row, "lpgYn")),
-        service_area_name=strip_or_none(_get(row, "serviceAreaName")),
-        phone_number=strip_or_none(_get(row, "telNo", "phoneNumber", "tel")),
-        address=strip_or_none(_get(row, "svarAddr", "addr", "address")),
-        gasoline_price=to_int_or_none(_get(row, "gasolinePrice")),
-        diesel_price=to_int_or_none(_get(row, "diselPrice", "dieselPrice")),
-        lpg_price=to_int_or_none(_get(row, "lpgPrice")),
+        route_code=strip_or_none(_get(row, *s["route_code"])),
+        service_area_code=str(_required(row, *s["service_area_code"])),
+        service_area_code2=strip_or_none(_get(row, *s["service_area_code2"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        direction=strip_or_none(_get(row, *s["direction"])),
+        oil_company=strip_or_none(_get(row, *s["oil_company"])),
+        has_lpg=to_bool_yn(_get(row, *s["has_lpg"])),
+        service_area_name=strip_or_none(_get(row, *s["service_area_name"])),
+        phone_number=strip_or_none(_get(row, *s["phone_number"])),
+        address=strip_or_none(_get(row, *s["address"])),
+        gasoline_price=to_int_or_none(_get(row, *s["gasoline_price"])),
+        diesel_price=to_int_or_none(_get(row, *s["diesel_price"])),
+        lpg_price=to_int_or_none(_get(row, *s["lpg_price"])),
         raw=row,
     )
 
@@ -1069,99 +1320,101 @@ def parse_rest_area_weather(row: dict[str, Any]) -> RestAreaWeather:
 
     응답 code/list/페이지 완결성은 이 행만으로 검증하지 않는다. 원래 raw,
     선행 0 코드, KST 시각과 결측 처리 규칙을 유지하며 네트워크를 호출하지 않는다.
+    한 행만 보므로 형식 변경(schema drift) 검사도 하지 않는다 — 그것은 페이지 단위다.
     """
-    x = _weather_float_or_none(_get(row, "xValue", "x"))
-    y = _weather_float_or_none(_get(row, "yValue", "y"))
+    s = _REST_AREA_WEATHER
+    x = _weather_float_or_none(_get(row, *s["x"]))
+    y = _weather_float_or_none(_get(row, *s["y"]))
     lon, lat = _wgs84_from_lon_lat(x, y)
+    sdate = _required(row, *s["sdate"])
+    std_hour = _required(row, *s["std_hour"])
     return RestAreaWeather(
-        observed_at=_parse_rest_area_weather_observed_at(
-            _required(row, "sdate"),
-            _required(row, "stdHour"),
-        ),
-        sdate=_format_sdate(_required(row, "sdate")),
-        std_hour=_format_hour(_required(row, "stdHour")),
-        unit_code=str(_required(row, "unitCode")).strip(),
-        unit_name=str(_required(row, "unitName")).strip(),
-        route_no=strip_or_none(_get(row, "routeNo")),
-        route_name=strip_or_none(_get(row, "routeName")),
-        direction_code=strip_or_none(_get(row, "updownTypeCode", "directionCode")),
+        observed_at=_parse_rest_area_weather_observed_at(sdate, std_hour),
+        sdate=_format_sdate(sdate),
+        std_hour=_format_hour(std_hour),
+        unit_code=str(_required(row, *s["unit_code"])).strip(),
+        unit_name=str(_required(row, *s["unit_name"])).strip(),
+        route_no=strip_or_none(_get(row, *s["route_no"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        direction_code=strip_or_none(_get(row, *s["direction_code"])),
         lat=lat,
         lon=lon,
-        address=strip_or_none(_get(row, "svarAddr", "addr", "address")),
-        measurement_station=strip_or_none(_get(row, "measurement", "measurementStation")),
-        weather=strip_or_none(_get(row, "weatherContents", "weather")),
-        temperature=_weather_float_or_none(_get(row, "tempValue", "temperature")),
-        humidity=_weather_float_or_none(_get(row, "humidityValue", "humidity")),
-        wind_speed=_weather_float_or_none(_get(row, "windValue", "windSpeed")),
-        wind_direction_code=strip_or_none(_get(row, "windContents", "windDirectionCode")),
-        rainfall=_weather_float_or_none(_get(row, "rainfallValue", "rainfall")),
-        rainfall_strength=_weather_float_or_none(
-            _get(row, "rainfallstrengthValue", "rainfallStrengthValue", "rainfallStrength"),
-        ),
-        new_snow=_weather_float_or_none(_get(row, "newsnowValue", "newSnow")),
-        snow=_weather_float_or_none(_get(row, "snowValue", "snow")),
-        cloud=_weather_float_or_none(_get(row, "cloudValue", "cloud")),
-        dew_point=_weather_float_or_none(_get(row, "dewValue", "dewPoint")),
+        address=strip_or_none(_get(row, *s["address"])),
+        measurement_station=strip_or_none(_get(row, *s["measurement_station"])),
+        weather=strip_or_none(_get(row, *s["weather"])),
+        temperature=_weather_float_or_none(_get(row, *s["temperature"])),
+        humidity=_weather_float_or_none(_get(row, *s["humidity"])),
+        wind_speed=_weather_float_or_none(_get(row, *s["wind_speed"])),
+        wind_direction_code=strip_or_none(_get(row, *s["wind_direction_code"])),
+        rainfall=_weather_float_or_none(_get(row, *s["rainfall"])),
+        rainfall_strength=_weather_float_or_none(_get(row, *s["rainfall_strength"])),
+        new_snow=_weather_float_or_none(_get(row, *s["new_snow"])),
+        snow=_weather_float_or_none(_get(row, *s["snow"])),
+        cloud=_weather_float_or_none(_get(row, *s["cloud"])),
+        dew_point=_weather_float_or_none(_get(row, *s["dew_point"])),
         raw=row,
         raw_coordinate=_raw_coordinate(x, y),
     )
 
 
 def _rest_area_food_menu(row: dict[str, Any]) -> RestAreaFoodMenu:
+    s = _REST_AREA_FOOD_MENU
     return RestAreaFoodMenu(
-        std_rest_code=str(_required(row, "stdRestCd")).strip(),
-        rest_area_name=strip_or_none(_get(row, "stdRestNm")),
-        rest_code=strip_or_none(_get(row, "restCd")),
-        seq=str(_required(row, "seq")).strip(),
-        food_name=str(_required(row, "foodNm")).strip(),
-        price=to_int_or_none(_get(row, "foodCost")),
-        description=strip_or_none(_get(row, "etc")),
-        ingredients=strip_or_none(_get(row, "foodMaterial")),
-        is_recommended=to_bool_yn(_get(row, "recommendyn")),
-        is_best=to_bool_yn(_get(row, "bestfoodyn")),
-        is_premium=to_bool_yn(_get(row, "premiumyn")),
-        season=_enum_or_none(MenuSeason, _upper_or_none(_get(row, "seasonMenu"))),
-        app_listed=to_bool_yn(_get(row, "app")),
-        route_code=strip_or_none(_get(row, "routeCd")),
-        route_name=strip_or_none(_get(row, "routeNm")),
-        address=strip_or_none(_get(row, "svarAddr")),
-        menu_updated_on=to_date_or_none(_get(row, "lastDtime")),
-        source_updated_on=to_date_or_none(_get(row, "lsttmAltrDttm")),
+        std_rest_code=str(_required(row, *s["std_rest_code"])).strip(),
+        rest_area_name=strip_or_none(_get(row, *s["rest_area_name"])),
+        rest_code=strip_or_none(_get(row, *s["rest_code"])),
+        seq=str(_required(row, *s["seq"])).strip(),
+        food_name=str(_required(row, *s["food_name"])).strip(),
+        price=to_int_or_none(_get(row, *s["price"])),
+        description=strip_or_none(_get(row, *s["description"])),
+        ingredients=strip_or_none(_get(row, *s["ingredients"])),
+        is_recommended=to_bool_yn(_get(row, *s["is_recommended"])),
+        is_best=to_bool_yn(_get(row, *s["is_best"])),
+        is_premium=to_bool_yn(_get(row, *s["is_premium"])),
+        season=_enum_or_none(MenuSeason, _upper_or_none(_get(row, *s["season"]))),
+        app_listed=to_bool_yn(_get(row, *s["app_listed"])),
+        route_code=strip_or_none(_get(row, *s["route_code"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        address=strip_or_none(_get(row, *s["address"])),
+        menu_updated_on=to_date_or_none(_get(row, *s["menu_updated_on"])),
+        source_updated_on=to_date_or_none(_get(row, *s["source_updated_on"])),
         raw=row,
     )
 
 
 def _rest_area_code(row: dict[str, Any]) -> RestAreaCode:
+    s = _REST_AREA_CODE
     return RestAreaCode(
-        std_rest_code=str(_required(row, "svarCd")).strip(),
-        name=str(_required(row, "svarNm")).strip(),
-        facility_class=_enum_or_none(ServiceAreaClass, _get(row, "svarGsstClssCd")),
-        direction=_enum_or_none(Direction, _get(row, "gudClssCd")),
-        route_code=strip_or_none(_get(row, "routeCd")),
-        route_name=strip_or_none(_get(row, "routeNm")),
-        service_area_code=strip_or_none(_get(row, "bsopAdtnlFcltCd")),
-        address=strip_or_none(_get(row, "svarAddr")),
-        postal_code=strip_or_none(_get(row, "pstnoCd")),
-        phone_number=strip_or_none(_get(row, "rprsTelNo")),
-        head_office_code=strip_or_none(_get(row, "hdqrCd")),
-        head_office_name=strip_or_none(_get(row, "hdqrNm")),
-        branch_office_code=strip_or_none(_get(row, "mtnofCd")),
-        branch_office_name=strip_or_none(_get(row, "mtnofNm")),
+        std_rest_code=str(_required(row, *s["std_rest_code"])).strip(),
+        name=str(_required(row, *s["name"])).strip(),
+        facility_class=_enum_or_none(ServiceAreaClass, _get(row, *s["facility_class"])),
+        direction=_enum_or_none(Direction, _get(row, *s["direction"])),
+        route_code=strip_or_none(_get(row, *s["route_code"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
+        service_area_code=strip_or_none(_get(row, *s["service_area_code"])),
+        address=strip_or_none(_get(row, *s["address"])),
+        postal_code=strip_or_none(_get(row, *s["postal_code"])),
+        phone_number=strip_or_none(_get(row, *s["phone_number"])),
+        head_office_code=strip_or_none(_get(row, *s["head_office_code"])),
+        head_office_name=strip_or_none(_get(row, *s["head_office_name"])),
+        branch_office_code=strip_or_none(_get(row, *s["branch_office_code"])),
+        branch_office_name=strip_or_none(_get(row, *s["branch_office_name"])),
         raw=row,
     )
 
 
 def _rest_area_location(row: dict[str, Any]) -> RestAreaLocation:
+    s = _REST_AREA_LOCATION
     lon, lat = _wgs84_from_lon_lat(
-        to_float_or_none(_get(row, "xValue")), to_float_or_none(_get(row, "yValue"))
+        to_float_or_none(_get(row, *s["x"])), to_float_or_none(_get(row, *s["y"]))
     )
     return RestAreaLocation(
-        unit_code=str(_required(row, "unitCode")).strip(),
-        unit_name=str(_required(row, "unitName")).strip(),
-        std_rest_code=strip_or_none(_get(row, "stdRestCd")),
-        service_area_code=strip_or_none(_get(row, "serviceAreaCode")),
-        route_no=strip_or_none(_get(row, "routeNo")),
-        route_name=strip_or_none(_get(row, "routeName")),
+        unit_code=str(_required(row, *s["unit_code"])).strip(),
+        unit_name=str(_required(row, *s["unit_name"])).strip(),
+        std_rest_code=strip_or_none(_get(row, *s["std_rest_code"])),
+        service_area_code=strip_or_none(_get(row, *s["service_area_code"])),
+        route_no=strip_or_none(_get(row, *s["route_no"])),
+        route_name=strip_or_none(_get(row, *s["route_name"])),
         lat=lat,
         lon=lon,
         raw=row,
@@ -1263,12 +1516,6 @@ def _required(row: dict[str, Any], *names: str) -> Any:
         joined = "/".join(names)
         raise ValueError(f"{joined} is required")
     return value
-
-
-def _wgs84_from_row(row: dict[str, Any]) -> tuple[float | None, float | None]:
-    lon = to_float_or_none(_get(row, "lon", "longitude", "lng", "lcLongitude", "경도", "xcoord"))
-    lat = to_float_or_none(_get(row, "lat", "latitude", "lcLatitude", "위도", "ycoord"))
-    return _wgs84_from_lon_lat(lon, lat)
 
 
 def _wgs84_from_lon_lat(lon: float | None, lat: float | None) -> tuple[float | None, float | None]:

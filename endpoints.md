@@ -401,7 +401,7 @@ VDS별 통행속도와 콘존 정보(apiId `0405`). 같은 콘존에 여러 VDS 
 | `convenience` | `convenience` | `str | None` | 편의시설 문자열 |
 | `maintenanceYn` | `has_maintenance` | `bool | None` | 경정비 가능 여부. `Y/N`과 `O/X`를 처리 |
 | `truckSaYn` | `is_truck_rest_area` | `bool | None` | 화물휴게소 여부. `Y/N`과 `O/X`를 처리 |
-| `batchMenu` | `representative_food` | `str | None` | 대표음식 |
+| `batchMenu` | `representative_food` | `str | None` | 대표음식. **2026-12-02 실응답 99행 어디에도 키가 없다** — 늘 None. 형식 변경 검사에서 뺐다. 대표 메뉴는 `food_menus()`의 `is_best` |
 
 ---
 

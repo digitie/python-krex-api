@@ -95,7 +95,12 @@ def test_explicit_client_keys_are_normalized_before_env_fallback(tmp_path: Path)
 
 async def test_aio_client_matches_sync_service_shape() -> None:
     session = FakeSession(
-        ex_payload([{"conzoneId": "0010CZE010", "routeNo": "0010", "speed": "87.5"}])
+        ex_payload([{
+            "conzoneId": "0010CZE010", "routeNo": "0010", "speed": "87.5",
+            # 형식 변경 검사: 키는 있되 값이 빈 것은 정상 결측이다.
+            "vdsId": None, "conzoneName": None, "routeName": None,
+            "dirType": None, "congestionLevel": None, "updTime": None,
+        }])
     )
     client = KrexClient(ex_api_key="ex-key", retry_backoff=0, session=session)
 
@@ -183,6 +188,7 @@ async def test_traffic_flow_accepts_single_dict_response() -> None:
     session = FakeSession(
         ex_payload(
             {
+                "vdsId": None,
                 "conzoneId": "0010CZE010",
                 "conzoneName": "서울-수원",
                 "routeNo": "0010",
@@ -378,6 +384,9 @@ async def test_tollgate_list_preserves_code_strings() -> None:
                     "routeName": "경부고속도로",
                     "xValue": "127.1",
                     "yValue": "37.2",
+                    "exDivCode": None,
+                    "headOfficeCode": "",
+                    "branchOfficeCode": "",
                 }
             ]
         )
@@ -440,6 +449,8 @@ async def test_restarea_list_all_parses_entrpsNm_field() -> None:
                     "gasStnYn": "Y",
                     "lpgStnYn": "N",
                     "evChargYn": "N",
+                    "phoneNumber": "",
+                    "referenceDate": "",
                 }
             ]
         )
@@ -673,6 +684,9 @@ async def test_restarea_fuel_prices_treat_x_price_as_missing() -> None:
                     "gasolinePrice": "X",
                     "diselPrice": "-",
                     "lpgPrice": "N/A",
+                    "serviceAreaCode2": None,
+                    "telNo": None,
+                    "svarAddr": None,
                 }
             ]
         )
