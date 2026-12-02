@@ -895,7 +895,8 @@ def _validate_realtime_sms_page(page: Page[Incident]) -> Page[Incident]:
 # --- 원천 키 표 -------------------------------------------------------------------
 # 파서마다 "모델 필드 → 원천 키(alias)" 표 하나를 두고 파서와 형식 변경 검사가 같이 쓴다
 # (`_drift.py`). 새 alias는 표에만 더한다. 2026-12-02 실응답으로 키 집합을 대조했다
-# (`tests/data/schema-drift/`).
+# (`tests/data/schema-drift/`; 0405·0508은 `tests/fixtures/`, 0502·0615·0124는
+# `tests/data/restarea-food/` 실응답). 표본이 없는 표는 `verified=False`다.
 
 _TRAFFIC_BY_IC = RowSchema({
     "collected_date": ("stdDate", "collectedDate", "sumDate"),
@@ -947,6 +948,8 @@ _INCIDENT = RowSchema({
     "series_no": ("seriesNM",),
 })
 
+# 통행료 두 표는 미검증이다: `tollFeeBetweenTcs`·`openapibusinessunit`이 2026-12-02 HTTP 404라
+# 실응답을 뜨지 못했다. 원천 문서·기존 파서 이름이다(`_drift.py`의 승격 절차).
 _TOLL_FEE = RowSchema({
     "start_unit_code": ("startUnitCode",),
     "start_unit_name": ("startUnitName",),
@@ -960,7 +963,7 @@ _TOLL_FEE = RowSchema({
     "toll_fee": ("tollFee",),
     "toll_fee_night": ("tollFeeNight",),
     "toll_fee_rush": ("tollFeeRush",),
-})
+}, verified=False)
 
 _TOLLGATE = RowSchema({
     "unit_code": ("unitCode",),
@@ -972,7 +975,7 @@ _TOLLGATE = RowSchema({
     "y": ("yValue", "y"),
     "head_office_code": ("headOfficeCode",),
     "branch_office_code": ("branchOfficeCode",),
-})
+}, verified=False)
 
 _REST_AREA = RowSchema({
     "name": ("entrpsNm", "restAreaNm", "serviceAreaName"),

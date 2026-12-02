@@ -13,8 +13,17 @@
 - 파서마다 "모델 필드 → 원천 키" 표(`RowSchema`)를 두고 파서와 검사가 같은 표를 쓴다. 새 alias는 표에만 더한다.
 - `KrexClient(schema_drift="raise"|"warn")`, 기본 `"raise"`. `"warn"`은 `KrexSchemaDriftWarning`만 내고 결과를
   돌려준다(그 필드는 None) — 수집을 멈출 수 없는 소비자용이다.
-- **깨는 변경**: 0405 실시간 소통의 모든 행에서 `vdsId`가 사라지면 예전에는 `vds_id=None`이었고 이제는
-  `KrexSchemaDriftError`다(현행 응답은 모든 행에 `vdsId`를 준다). `"warn"`이면 예전 동작이다.
+- **동작 변경(계약 변경)**: 0405 실시간 소통의 모든 행에서 `vdsId`가 사라지면 예전에는 `vds_id=None`으로
+  받아들였고(2026-11-15 계약 "과거 응답의 필드 누락은 None") 이제는 `KrexSchemaDriftError`다. 현행 응답은 모든
+  행에 `vdsId`를 주므로, 전 행에서 사라지는 것은 바로 잡아야 할 형식 변경이다. 예전 동작이 필요하면
+  `schema_drift="warn"`(경고 + None).
+- `KrexSchemaDriftError.retryable`은 늘 `False`다. 같은 응답을 다시 받아도 같은 결정적 오류이므로 재시도하지
+  않는다(소비자는 `retryable`을 보고 재조회를 건너뛴다).
+- **미검증 표**: 실응답 표본을 뜨지 못한 표는 `verified=False`다(지금은 2026-12-02 HTTP 404인 통행료 두 표,
+  `tollfee.between_tollgates`·`tollgate_list`). 미검증 필드만 사라지면 모드와 무관하게 경고만 내고, 검증 필드와
+  함께 사라지면 메시지에 `[미검증]`, 예외의 `unverified_fields`에 실린다. 승격 절차는 `src/krex/_drift.py` 머리말.
+- 모든 형식 변경을 logger `krex`에 매번 WARNING으로 남긴다(키 이름만). `warnings` 기본 필터는 같은 위치 반복을
+  한 번만 보이기 때문이다.
 - 검사 제외(늘 None): `TrafficFlow.free_flow_speed`(현행 0405가 주지 않음), `RestAreaRouteFacility.representative_food`
   (2026-12-02 실응답 99행 어디에도 `batchMenu`가 없다 — 원천이 더 주지 않는다).
 - **envelope 검사**: 성공 코드·양수 건수인데 목록 키(EX `list` 등, data.go.kr `body.items`)가 통째로 없으면

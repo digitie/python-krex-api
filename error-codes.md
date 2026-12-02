@@ -129,6 +129,10 @@ asyncio.run(main())
 - 새 키가 생긴 것만으로는 실패하지 않는다.
 - 필수 필드(코드 등)가 없으면 예전처럼 행 파싱 실패(`failed to parse response record`)가 먼저 난다.
 - `KrexClient(schema_drift="warn")`이면 `KrexSchemaDriftWarning`만 내고 결과를 돌려준다(그 필드는 None).
+- `retryable`은 늘 `False`다 — 재조회하지 않는다.
+- 실응답으로 확인하지 못한 표·필드(`verified=False`, 지금은 통행료 두 표)는 사라져도 경고만 낸다. 검증 필드와
+  함께 사라지면 메시지에 `[미검증]`, `unverified_fields`에 실린다.
+- 모든 형식 변경은 logger `krex`에 매번 WARNING으로 남는다(키 이름만).
 
 성공 코드와 양수 건수가 왔는데 목록 키(EX `list` 등, data.go.kr `body.items`)가 통째로 없으면
 `KrexParseError(code="ENVELOPE_DRIFT")`다. `items: ""`처럼 키가 있고 빈 것은 마지막 페이지 너머의 빈 페이지다.

@@ -265,3 +265,83 @@ async def test_go_empty_items_past_last_page_stays_empty() -> None:
     }}
     async with KrexClient(go_api_key="go", session=FakeSession(payload)) as c:
         assert (await c.restarea.list_all()).items == ()
+
+
+#: 실응답 표본이 없어 `verified=False`인 표. 승격하면 여기서 뺀다(`_drift.py` 절차).
+UNVERIFIED_SCHEMAS = {"_TOLL_FEE", "_TOLLGATE"}
+
+
+def test_unverified_schema_set_is_explicit() -> None:
+    tables = {
+        name: value for name, value in vars(krex_client).items()
+        if isinstance(value, RowSchema)
+    }
+    assert {name for name, table in tables.items() if not table.verified} == UNVERIFIED_SCHEMAS
+
+
+async def test_drift_error_is_not_retryable() -> None:
+    rows = [fuel_row()]
+    rows[0]["gasPrice"] = rows[0].pop("gasolinePrice")
+    async with KrexClient(ex_api_key="ex", session=FakeSession(ex_payload(rows))) as c:
+        with pytest.raises(KrexSchemaDriftError) as caught:
+            await c.restarea.fuel_prices()
+    assert caught.value.retryable is False
+    assert KrexSchemaDriftError.retryable is False
+
+
+def tollgate_row(**overrides: Any) -> dict[str, Any]:
+    row = {
+        "unitCode": "101", "unitName": "서울", "routeNo": "0010", "routeName": "경부선",
+        "exDivCode": "00", "xValue": "127.1", "yValue": "37.4",
+        "headOfficeCode": "1", "branchOfficeCode": "2",
+    }
+    row.update(overrides)
+    return row
+
+
+async def test_unverified_field_alone_only_warns_even_in_raise_mode(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    row = tollgate_row()
+    del row["headOfficeCode"]
+    async with KrexClient(ex_api_key="ex", session=FakeSession(ex_payload([row]))) as c:
+        with pytest.warns(KrexSchemaDriftWarning, match=r"head_office_code.*\[미검증\]"):
+            page = await c.tollfee.tollgate_list()
+    assert page.items[0].head_office_code is None
+    assert any("[미검증]" in record.getMessage() for record in caplog.records)
+
+
+async def test_verified_and_unverified_missing_together_raise_with_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mixed = RowSchema(
+        dict(krex_client._REST_AREA_FUEL_PRICE.fields),
+        unverified=frozenset({"lpg_price"}),
+    )
+    monkeypatch.setattr(krex_client, "_REST_AREA_FUEL_PRICE", mixed)
+    rows = [fuel_row()]
+    del rows[0]["lpgPrice"]
+    rows[0]["gasPrice"] = rows[0].pop("gasolinePrice")
+    async with KrexClient(ex_api_key="ex", session=FakeSession(ex_payload(rows))) as c:
+        with pytest.raises(KrexSchemaDriftError) as caught:
+            await c.restarea.fuel_prices()
+    assert caught.value.unverified_fields == ("lpg_price",)
+    assert "lpg_price<-lpgPrice[미검증]" in str(caught.value)
+    assert "gasoline_price<-gasolinePrice[" not in str(caught.value)
+
+
+async def test_every_drift_is_logged_with_names_only(caplog: pytest.LogCaptureFixture) -> None:
+    """warnings 기본 필터는 같은 위치 반복을 한 번만 보이므로 logger에 매번 남긴다."""
+    rows = [fuel_row()]
+    rows[0]["gasPrice"] = rows[0].pop("gasolinePrice")
+    client = KrexClient(
+        ex_api_key="ex", session=FakeSession(ex_payload(rows)), schema_drift="warn"
+    )
+    with caplog.at_level("WARNING", logger="krex"):
+        async with client:
+            with pytest.warns(KrexSchemaDriftWarning):
+                for _ in range(3):
+                    await client.restarea.fuel_prices()
+    logged = [r for r in caplog.records if r.name == "krex" and "schema drift" in r.getMessage()]
+    assert len(logged) == 3
+    assert all(rows[0]["serviceAreaName"] not in r.getMessage() for r in logged)

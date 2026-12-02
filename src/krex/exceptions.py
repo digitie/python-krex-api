@@ -94,15 +94,20 @@ class KrexSchemaDriftError(KrexParseError):
     일부 행에서만 없는 것도 희소 필드라 해당하지 않는다.
 
     `KrexParseError`의 하위 클래스라 기존 `except KrexParseError`가 그대로 잡는다. 같은 응답을
-    다시 받아도 같으므로 재호출 근거가 아니다. 키 이름만 싣고 값은 싣지 않는다(`response`도 비운다).
+    다시 받아도 같으므로 재호출 근거가 아니다 — `retryable`이 늘 `False`다. 키 이름만 싣고 값은
+    싣지 않는다(`response`도 비운다).
 
     속성:
         endpoint: 호출 경로 또는 URL(키 없음).
         missing_fields: `{모델 필드: (알려진 원천 키, ...)}` — 모든 행에서 사라진 필드.
         unknown_keys: 응답 행에서 처음 보는 키(정렬, 최대 :data:`MAX_UNKNOWN_KEYS`개).
+        unverified_fields: `missing_fields` 중 실응답 표본으로 확인하지 못한 필드(메시지에
+            `[미검증]`). 이것만 사라졌으면 예외가 아니라 경고다.
+        retryable: 늘 `False`. 재호출로 바뀌지 않는 결정적 오류다.
     """
 
     MAX_UNKNOWN_KEYS = 20
+    retryable = False
 
     def __init__(
         self,
@@ -111,6 +116,7 @@ class KrexSchemaDriftError(KrexParseError):
         endpoint: str,
         missing_fields: dict[str, tuple[str, ...]],
         unknown_keys: tuple[str, ...] = (),
+        unverified_fields: tuple[str, ...] = (),
         **kwargs: Any,
     ) -> None:
         kwargs.setdefault("code", "SCHEMA_DRIFT")
@@ -118,6 +124,7 @@ class KrexSchemaDriftError(KrexParseError):
         self.endpoint = endpoint
         self.missing_fields = missing_fields
         self.unknown_keys = unknown_keys
+        self.unverified_fields = unverified_fields
 
 
 class KrexSchemaDriftWarning(UserWarning):
