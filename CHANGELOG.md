@@ -26,8 +26,12 @@
   한 번만 보이기 때문이다.
 - 검사 제외(늘 None): `TrafficFlow.free_flow_speed`(현행 0405가 주지 않음), `RestAreaRouteFacility.representative_food`
   (2026-12-02 실응답 99행 어디에도 `batchMenu`가 없다 — 원천이 더 주지 않는다).
-- **envelope 검사**: 성공 코드·양수 건수인데 목록 키(EX `list` 등, data.go.kr `body.items`)가 통째로 없으면
-  빈 결과 대신 `KrexParseError(code="ENVELOPE_DRIFT")`다. `items: ""`처럼 키가 있고 빈 것은 그대로 빈 페이지다.
+- **envelope 검사**: 성공 코드·양수 건수인데 선언 범위 안의 페이지(`(pageNo-1)*numOfRows < 건수`)가 비었으면 —
+  목록 키가 없거나 `null`·`""`·`[]`로 와도 — 빈 결과 대신 `KrexSchemaDriftError(code="ENVELOPE_DRIFT")`다
+  (`response=None`, `retryable=False`, 모드와 무관하게 예외). 마지막 페이지 너머의 빈 페이지만 정상 빈 결과다.
+- 0405 `flow_all()`은 형식 변경 검사를 행 파싱보다 먼저 한다 — 키 이름 변경이 일부 행 파싱 실패
+  (`KrexPartialParseError`, 소비자가 격리할 수 있는 오류)로 가려지지 않는다.
+- 휴게소 날씨(0508) 표는 2026-12-02 실응답(187행)으로 다시 대조했다(`tests/data/schema-drift/restWeatherList.json`).
 - 2026-12-02 실응답 표본(`tests/data/schema-drift/`: 0611·trafficIc·serviceAreaRoute·curStateStation·휴게소
   표준데이터)으로 현재 alias 표가 원천 키 집합과 맞는지 오프라인으로 검사한다. #22 이전 파서(옛 이름만)를
   새 판 응답에 돌리면 `KrexSchemaDriftError`가 난다는 회귀 시험을 둔다.

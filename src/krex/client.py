@@ -368,12 +368,14 @@ class TrafficService:
                 if self._client.strict_no_data:
                     raise
                 return Page(items=(), total_count=0)
-            page = _parse_traffic_flow_page(payload)
+            # 형식 변경 검사를 행 파싱보다 먼저 한다 — 키 이름이 바뀌어 일부 행만 파싱에 실패하면
+            # KrexPartialParseError(소비자가 격리할 수 있는 행 단위 오류)로 가려지지 않게.
             check_schema_drift(
                 payload.items, _TRAFFIC_FLOW,
                 endpoint="/openapi/odtraffic/trafficAmountByRealtime",
                 mode=self._client.schema_drift,
             )
+            page = _parse_traffic_flow_page(payload)
             return Page(items=page.items, total_count=page.total_count, raw=page.raw)
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -1029,6 +1031,7 @@ _REST_AREA_FUEL_PRICE = RowSchema({
     "lpg_price": ("lpgPrice",),
 })
 
+# 2026-12-02 19시 실응답(187행, `tests/data/schema-drift/restWeatherList.json`)으로 대조했다.
 _REST_AREA_WEATHER = RowSchema({
     "x": ("xValue", "x"),
     "y": ("yValue", "y"),

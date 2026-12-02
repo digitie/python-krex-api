@@ -542,7 +542,9 @@ async def test_restarea_weather_accepts_single_object_and_missing_sentinel() -> 
 
 
 async def test_restarea_latest_weather_looks_back_until_non_empty() -> None:
-    session = FakeSession([ex_payload([]), ex_payload([rest_weather_row(stdHour="11")])])
+    # 비어 있는 시간대는 실응답처럼 count=0이다(2026-12-02 실측). count>0인데 비면 envelope drift다.
+    empty = ex_payload([]) | {"count": "0"}
+    session = FakeSession([empty, ex_payload([rest_weather_row(stdHour="11")])])
     client = KrexClient(ex_api_key="road-key", retry_backoff=0, session=session)
 
     page = await client.restarea.latest_weather(

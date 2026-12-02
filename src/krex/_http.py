@@ -28,6 +28,7 @@ from .exceptions import (
     KrexNotFoundError,
     KrexParseError,
     KrexQuotaExceededError,
+    KrexSchemaDriftError,
     KrexServerError,
     KrexServiceUnavailableError,
     KrexTimeoutError,
@@ -310,12 +311,15 @@ class KrexHttp:
                 params=masked_params,
             )
 
+        endpoint = str((self.last_request or {}).get("url") or "")
         if provider == "go" or "response" in payload:
-            return _normalize_go_payload(payload, params=masked_params)
-        return _normalize_ex_payload(payload, params=masked_params)
+            return _normalize_go_payload(payload, params=masked_params, endpoint=endpoint)
+        return _normalize_ex_payload(payload, params=masked_params, endpoint=endpoint)
 
 
-def _normalize_ex_payload(payload: dict[str, Any], *, params: dict[str, Any]) -> NormalizedPayload:
+def _normalize_ex_payload(
+    payload: dict[str, Any], *, params: dict[str, Any], endpoint: str = ""
+) -> NormalizedPayload:
     if "code" in payload:
         code = str(payload.get("code"))
     elif "resultCode" in payload:
@@ -337,12 +341,10 @@ def _normalize_ex_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
         total_count = to_int_or_none(_first_present(payload, "count", "totalCount"))
     except ValueError as exc:
         raise KrexParseError(str(exc), response=payload, params=params) from exc
-    if not items and total_count and not _has_ex_list(payload):
-        # 성공 코드·양수 건수인데 목록 키가 통째로 없다 — 빈 결과가 아니라 envelope 형식 변경이다.
-        raise KrexParseError(
-            "data.ex.co.kr response reported rows but contained no list field",
-            code="ENVELOPE_DRIFT", response=payload, params=params,
-        )
+    _check_envelope(
+        items, total_count, page_no, num_of_rows,
+        params=params, endpoint=endpoint, list_keys=_EX_LIST_KEYS, present=sorted(payload),
+    )
     return NormalizedPayload(
         items=items,
         page_no=page_no,
@@ -352,7 +354,9 @@ def _normalize_ex_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
     )
 
 
-def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) -> NormalizedPayload:
+def _normalize_go_payload(
+    payload: dict[str, Any], *, params: dict[str, Any], endpoint: str = ""
+) -> NormalizedPayload:
     try:
         response = payload.get("response", payload)
         header = response["header"]
@@ -370,7 +374,6 @@ def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
     if code != "00":
         _raise_go_code(code, message, payload, params)
 
-    has_items = "items" in body
     raw_items = body.get("items", [])
     if isinstance(raw_items, dict) and "item" in raw_items:
         raw_items = raw_items["item"]
@@ -384,13 +387,10 @@ def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
         total_count = to_int_or_none(body.get("totalCount"))
     except ValueError as exc:
         raise KrexParseError(str(exc), response=payload, params=params) from exc
-    if not items and total_count and not has_items:
-        # resultCode 00·양수 totalCount인데 body에 items 키가 없다 — envelope 형식 변경이다.
-        # (`items: ""`처럼 키가 있고 비어 있는 것은 마지막 페이지 너머의 정상 빈 페이지다.)
-        raise KrexParseError(
-            "data.go.kr response reported rows but body contained no items field",
-            code="ENVELOPE_DRIFT", response=payload, params=params,
-        )
+    _check_envelope(
+        items, total_count, page_no, num_of_rows,
+        params=params, endpoint=endpoint, list_keys=("items",), present=sorted(body),
+    )
     return NormalizedPayload(
         items=items,
         page_no=page_no,
@@ -401,6 +401,44 @@ def _normalize_go_payload(payload: dict[str, Any], *, params: dict[str, Any]) ->
 
 
 _EX_LIST_KEYS = ("list", "List", "data", "items", "item", "realTimeSMSList")
+
+
+def _check_envelope(
+    items: list[dict[str, Any]],
+    total_count: int | None,
+    page_no: int | None,
+    num_of_rows: int | None,
+    *,
+    params: dict[str, Any],
+    endpoint: str,
+    list_keys: tuple[str, ...],
+    present: list[str],
+) -> None:
+    """성공 코드·양수 건수인데 선언 범위 안의 페이지가 비었으면 envelope 형식 변경이다.
+
+    목록 키가 없거나(`list` 이름 변경), `null`·`""`·`[]`로 와도 `(pageNo-1)*numOfRows < 건수`면
+    행이 있어야 한다. 마지막 페이지 너머의 빈 페이지만 정상 빈 결과다. 데이터가 없으므로
+    `schema_drift` 모드와 무관하게 늘 예외다(`response`는 싣지 않는다).
+    """
+    if items or not total_count or total_count <= 0:
+        return
+    try:
+        size = num_of_rows or to_int_or_none(params.get("numOfRows"))
+        page = page_no or to_int_or_none(params.get("pageNo")) or 1
+    except ValueError:
+        size, page = None, 1
+    if size and (page - 1) * size >= total_count:
+        return
+    shown = ", ".join(present[: KrexSchemaDriftError.MAX_UNKNOWN_KEYS]) or "-"
+    raise KrexSchemaDriftError(
+        f"schema drift at {endpoint or '(envelope)'}: count={total_count} but page {page} "
+        f"has no rows (list keys {'/'.join(list_keys)} absent or empty; keys: {shown})",
+        endpoint=endpoint,
+        missing_fields={"items": list_keys},
+        unknown_keys=tuple(present[: KrexSchemaDriftError.MAX_UNKNOWN_KEYS]),
+        code="ENVELOPE_DRIFT",
+        params=params,
+    )
 _EX_META_KEYS = frozenset({"code", "message", "count", "pageNo", "numOfRows", "pageSize"})
 
 
@@ -419,14 +457,6 @@ def _ex_items(payload: dict[str, Any]) -> Any:
             "ambiguous EX payload: multiple top-level list fields", response=payload
         )
     return candidates[0] if candidates else []
-
-
-def _has_ex_list(payload: dict[str, Any]) -> bool:
-    if any(key in payload for key in _EX_LIST_KEYS):
-        return True
-    return any(
-        isinstance(value, list) for key, value in payload.items() if key not in _EX_META_KEYS
-    )
 
 
 def _first_present(payload: dict[str, Any], *keys: str) -> Any:

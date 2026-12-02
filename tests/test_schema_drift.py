@@ -64,6 +64,8 @@ SAMPLES: list[tuple[Path, Call]] = [
     (DATA / "restarea-food" / "0615-hiwaySvarInfoList.json",
      lambda c: c.restarea.service_area_codes()),
     (DATA / "restarea-food" / "0124-locationinfoRest.json", lambda c: c.restarea.locations()),
+    (LIVE / "restWeatherList.json",
+     lambda c: c.restarea.weather(sdate="20261202", std_hour=19)),
 ]
 
 
@@ -345,3 +347,45 @@ async def test_every_drift_is_logged_with_names_only(caplog: pytest.LogCaptureFi
     logged = [r for r in caplog.records if r.name == "krex" and "schema drift" in r.getMessage()]
     assert len(logged) == 3
     assert all(rows[0]["serviceAreaName"] not in r.getMessage() for r in logged)
+
+
+async def test_flow_all_checks_drift_before_partial_parse_error() -> None:
+    """키 이름 변경이 일부 행 파싱 실패(KrexPartialParseError, 격리 가능)로 가려지지 않는다."""
+    flow = load(Path(__file__).parent / "fixtures" / "traffic-flow" / "live-sample.json")
+    payload = copy.deepcopy(flow["response"]["body"])
+    for row in payload["list"]:
+        row["vdsCode"] = row.pop("vdsId")
+    payload["list"][0]["grade"] = "9"  # 이 행만 파싱 실패
+    async with KrexClient(ex_api_key="ex", session=FakeSession(payload)) as c:
+        with pytest.raises(KrexSchemaDriftError) as caught:
+            await c.traffic.flow_all()
+    assert caught.value.missing_fields == {"vds_id": ("vdsId",)}
+
+
+@pytest.mark.parametrize("listed", [None, [], ""])
+async def test_ex_empty_list_within_declared_range_is_drift(listed: Any) -> None:
+    payload = {"code": "SUCCESS", "count": "226", "pageNo": "2", "numOfRows": "99",
+               "list": listed}
+    async with KrexClient(ex_api_key="ex", session=FakeSession(payload)) as c:
+        with pytest.raises(KrexSchemaDriftError) as caught:
+            await c.restarea.fuel_prices(page_no=2)
+    error = caught.value
+    assert error.code == "ENVELOPE_DRIFT" and error.retryable is False
+    assert error.response is None
+
+
+async def test_ex_empty_list_past_last_page_stays_empty() -> None:
+    payload = {"code": "SUCCESS", "count": "226", "pageNo": "4", "numOfRows": "99", "list": []}
+    async with KrexClient(ex_api_key="ex", session=FakeSession(payload)) as c:
+        assert (await c.restarea.fuel_prices(page_no=4)).items == ()
+
+
+async def test_go_empty_items_within_declared_range_is_drift() -> None:
+    payload = {"response": {
+        "header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE"},
+        "body": {"totalCount": "215", "pageNo": "1", "numOfRows": "10", "items": ""},
+    }}
+    async with KrexClient(go_api_key="go", session=FakeSession(payload)) as c:
+        with pytest.raises(KrexSchemaDriftError) as caught:
+            await c.restarea.list_all()
+    assert caught.value.code == "ENVELOPE_DRIFT" and caught.value.response is None

@@ -134,8 +134,9 @@ asyncio.run(main())
   함께 사라지면 메시지에 `[미검증]`, `unverified_fields`에 실린다.
 - 모든 형식 변경은 logger `krex`에 매번 WARNING으로 남는다(키 이름만).
 
-성공 코드와 양수 건수가 왔는데 목록 키(EX `list` 등, data.go.kr `body.items`)가 통째로 없으면
-`KrexParseError(code="ENVELOPE_DRIFT")`다. `items: ""`처럼 키가 있고 빈 것은 마지막 페이지 너머의 빈 페이지다.
+성공 코드와 양수 건수가 왔는데 선언 범위 안의 페이지(`(pageNo-1)*numOfRows < 건수`)가 비었으면(목록 키가 없거나
+`null`·`""`·`[]`) `KrexSchemaDriftError(code="ENVELOPE_DRIFT")`다(`response=None`, 모드와 무관하게 예외).
+마지막 페이지 너머의 빈 페이지만 정상 빈 결과다.
 
 ## 진단과 키 보호
 
