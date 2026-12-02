@@ -1011,8 +1011,8 @@ def _rest_area(row: dict[str, Any]) -> RestArea:
     lon, lat = _wgs84_from_row(row)
     return RestArea(
         name=str(_required(row, "entrpsNm", "restAreaNm", "serviceAreaName")),
-        # data.go.kr 표준데이터는 2026-09 기준일 판부터 필드 이름을 바꿨다(`roadRouteNm`·`roadRouteDrc`·
-        # `oltYn`·`lpgYn`·`elctyYn`). 옛 이름도 계속 읽는다.
+        # data.go.kr 표준데이터는 2026-09 기준일 판부터 필드 이름을 바꿨다
+        # (`roadRouteNm`·`roadRouteDrc`·`oltYn`·`lpgYn`·`elctyYn`). 옛 이름도 계속 읽는다.
         route_name=strip_or_none(_get(row, "roadRouteNm", "routeNm", "routeName")),
         direction=strip_or_none(_get(row, "roadRouteDrc", "directionContent", "direction")),
         lat=lat,
