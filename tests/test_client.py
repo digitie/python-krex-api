@@ -560,12 +560,16 @@ async def test_restarea_latest_weather_looks_back_until_non_empty() -> None:
 async def test_restarea_weather_validates_date_and_hour() -> None:
     client = KrexClient(ex_api_key="road-key", retry_backoff=0, session=FakeSession(ex_payload([])))
 
-    with pytest.raises(ValueError):
+    with pytest.raises(KrexInvalidParameterError):
         (await client.restarea.weather(sdate="2021-05-07", std_hour=12))
-    with pytest.raises(ValueError):
+    with pytest.raises(KrexInvalidParameterError):
+        (await client.restarea.weather(sdate="20260230", std_hour=12))
+    with pytest.raises(KrexInvalidParameterError):
         (await client.restarea.weather(sdate="20210507", std_hour=24))
-    with pytest.raises(ValueError):
+    with pytest.raises(KrexInvalidParameterError):
         (await client.restarea.latest_weather(lookback_hours=-1))
+    with pytest.raises(KrexInvalidParameterError):
+        (await client.restarea.latest_weather(lookback_hours=True))
 
 
 async def test_restarea_weather_error_code_and_shape_errors() -> None:
@@ -751,6 +755,18 @@ async def test_invalid_public_params_fail_before_http_call() -> None:
                 car_type="1",
             )
         )
+    with pytest.raises(KrexInvalidParameterError):
+        (
+            await client.tollfee.between_tollgates(
+                start_unit_code="   ", end_unit_code="105", car_type="1"
+            )
+        )
+    with pytest.raises(KrexInvalidParameterError):
+        (await client.restarea.food_menus(num_of_rows=True))
+    with pytest.raises(KrexInvalidParameterError):
+        (await client.restarea.fuel_prices(page_no=0))
+    with pytest.raises(KrexInvalidParameterError):
+        (await client.restarea.fuel_prices(num_of_rows=0))
     assert session.calls == []
 
 
@@ -770,6 +786,10 @@ def test_reference_codes_are_local_and_preserve_leading_zero_routes() -> None:
 
     assert routes[0].route_no == "0010"
     assert codes["car_type"]["1"] == "1종"
+    assert "flow_direction" in codes
+    assert "menu_season" in codes
+    assert "service_area_class" in codes
+    assert "coordinate_system" in codes
 
 
 async def test_raw_and_generic_namespaces_build_expected_urls() -> None:
@@ -784,8 +804,9 @@ async def test_raw_and_generic_namespaces_build_expected_urls() -> None:
     (await client.traffic.vds_raw(vdsId="V001"))
     assert session.last_url.endswith("/openapi/trafficapi/vdsRaw")
 
-    (await client.traffic.avc_raw(vds_id="V001", std_date="20260430"))
+    (await client.traffic.avc_raw(vds_id="V001", std_date="20260430", vdsId="EVIL", stdDate="0000"))
     assert session.last_params["vdsId"] == "V001"
+    assert session.last_params["stdDate"] == "20260430"
     assert session.last_url.endswith("/openapi/trafficapi/avcRaw")
 
     (await client.restarea.parking(serviceAreaName="죽전"))

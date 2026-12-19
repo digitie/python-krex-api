@@ -28,15 +28,15 @@
 | `traffic.by_ic()` | `data.ex.co.kr` | `Page[TrafficByIc]` | Yes | Yes | 실제 응답은 top-level `trafficIc`와 `trafficAmout` 같은 field variant를 사용한다. |
 | `traffic.by_route()` | `data.ex.co.kr` | `Page[dict]` | Yes | Yes | Empty success가 `count=0`, `list=[]`일 수 있다. |
 | `traffic.flow()` | `data.ex.co.kr` | `Page[TrafficFlow]` | Yes | Yes | 2026-09-19 공식 0405 `odtraffic/trafficAmountByRealtime`와 실제 8,370행 확인. 필터·페이지 분할은 로컬 처리. `S/E`는 기점/종점, 시각은 `stdDate/stdHour`, 음수 속도는 결측. 2행 표본으로 오프라인 재현. |
-| `traffic.flow_all()` | `data.ex.co.kr` | `Page[TrafficFlow]` | Yes | No | 동일 엔드포인트의 전체 응답을 한 번 조회하고 모든 VDS 행을 반환한다. `flow()`가 재사용한다. 실제 표본의 `vdsId` 및 1,000행 초과·같은 콘존의 여러 VDS 보존을 오프라인 검증. |
+| `traffic.flow_all()` | `data.ex.co.kr` | `Page[TrafficFlow]` | Yes | Yes | 동일 엔드포인트의 전체 응답을 한 번 조회하고 모든 VDS 행을 반환한다. `flow()`가 재사용한다. `tests/test_live_ex.py`에서 직접 live 검증 완료. |
 | `traffic.incident()` | `data.ex.co.kr` | `Page[Incident]` | Yes | Yes | 구 `trafficapi/incident`는 404로 제거 확인. `burstInfo/realTimeSms`(apiId 0611)로 repoint, 2026-06-11 live 검증 (count=190). 경도는 `altitude` 키로 온다. `realTimeSMSList`와 0 이상인 `count`가 없는 HTTP 200 본문은 파싱 오류로 거부한다. |
 | `traffic.vds_raw()` | `data.ex.co.kr` | `Page[dict]` | Yes | No | High-volume raw endpoint이므로 live test는 date/time range를 좁힌다. |
 | `traffic.avc_raw()` | `data.ex.co.kr` | `Page[dict]` | Yes | No | `vds_id`, `std_date`가 필요하다. |
 | `tollfee.between_tollgates()` | `data.ex.co.kr` | `Page[TollFee]` | Yes | No | 과거 live probe에서 404. Path 보정 필요 가능성이 있다. |
 | `tollfee.tollgate_list()` | `data.ex.co.kr` | `Page[Tollgate]` | Yes | No | Public model은 있으나 live path는 unverified. |
 | `restarea.route_facilities()` | `data.ex.co.kr` | `Page[RestAreaRouteFacility]` | Yes | Yes | Krex OpenAPI guide URL: `/openapi/business/serviceAreaRoute`. |
-| `restarea.list_all()` | `data.go.kr` | `Page[RestArea]` | Yes | No | Standard-data endpoint는 `_type=json`이 아니라 `type=json`을 쓴다. |
-| `restarea.weather()` / `latest_weather()` | `data.ex.co.kr` | `Page[RestAreaWeather]` | Yes | No | `pykma` expressway weather support에서 port함. |
+| `restarea.list_all()` | `data.go.kr` | `Page[RestArea]` | Yes | Yes | Standard-data endpoint는 `_type=json`이 아니라 `type=json`을 쓴다. `tests/test_live_async_go.py`에서 2026-09 필드 및 페이지네이션 live 검증 완료. |
+| `restarea.weather()` / `latest_weather()` | `data.ex.co.kr` | `Page[RestAreaWeather]` | Yes | Yes | `pykma` expressway weather support에서 port함. `tests/test_live_ex.py`에서 live 검증 완료. |
 | `restarea.fuel_prices()` | `data.ex.co.kr` | `Page[RestAreaFuelPrice]` | Yes | Yes | 실제 price에는 `원` suffix가 포함될 수 있다. |
 | `restarea.convenience_facilities()` | `data.ex.co.kr` | `Page[dict]` | Yes | Yes | Schema promotion 전까지 raw로 유지한다. |
 | `restarea.food_menus()` | `data.ex.co.kr` | `Page[RestAreaFoodMenu]` | Yes | Yes | 0502 `restBestfoodList`. 2026-11-27 실응답 7,291행 확인. 옛 `food_price()`(`restMenuList`, 404)는 제거. |
@@ -64,7 +64,7 @@
 | Typed public model을 반환하는 method | 13 |
 | Raw `dict` record를 반환하는 method | 13 |
 | Local reference helper | 3 |
-| Provider live 검증 완료 method | 10 |
+| Provider live 검증 완료 method | 14 |
 
 ## 더 넓은 공식 API backlog
 

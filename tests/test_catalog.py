@@ -27,7 +27,7 @@ def test_api_catalog_exposes_human_readable_names_and_key_links() -> None:
     assert all_traffic.endpoint == traffic.endpoint
     assert all_traffic.return_type == "Page[TrafficFlow]"
     assert all_traffic.fixture_supported is True
-    assert all_traffic.live_verified is False
+    assert all_traffic.live_verified is True
     assert all(item.dataset_name and item.dataset_name != item.function for item in items)
     assert all(item.service_key_url for item in items if item.provider != "local")
 

@@ -100,10 +100,9 @@ pip install python-krex-api
 `KrexClient`는 native async 전용 클라이언트입니다. 모든 네트워크 namespace 메서드에 `await`를 사용하고 `async with`로 HTTP 세션을 정리합니다. 코드표와 로컬 기준정보 함수는 일반 함수로 유지합니다.
 
 ```python
-import streamlit as st
 import asyncio
 
-from krex import CarType, KrexClient
+from krex import KrexClient
 
 
 async def main() -> None:
@@ -113,16 +112,13 @@ async def main() -> None:
         for item in flows.items[:5]:
             print(item.route_name, item.conzone_name, item.speed, item.congestion_level)
 
-        # 영업소간 통행료
-        fees = await client.tollfee.between_tollgates(
-            start_unit_code="101",
-            end_unit_code="105",
-            car_type=CarType.LIGHT,
-        )
-        print(fees.items[0].toll_fee)
+        # 실시간 돌발 문자정보
+        incidents = await client.traffic.incident(num_of_rows=5)
+        for inc in incidents.items:
+            print(inc.route_name, inc.incident_type, inc.message)
 
         # 휴게소 표준데이터(data.go.kr)
-        areas = await client.restarea.list_all(route_name="경부고속도로")
+        areas = await client.restarea.list_all(num_of_rows=5)
         print(areas.items[0].name, areas.items[0].has_ev_charger)
 
         # 노선별 휴게시설과 휴게소 주유소 가격(data.ex.co.kr)
@@ -145,22 +141,19 @@ asyncio.run(main())
 
 ```python
 import asyncio
-from krex import CarType, KrexClient
+from krex import KrexClient
 
 
 async def main() -> None:
     async with KrexClient.from_env() as client:
 
-        flows = (await client.traffic.flow(route_no="0010"))
+        flows = await client.traffic.flow(route_no="0010")
         for item in flows.items[:5]:
             print(item.route_name, item.conzone_name, item.speed, item.congestion_level)
 
-        fees = (await client.tollfee.between_tollgates(
-            start_unit_code="101",
-            end_unit_code="105",
-            car_type=CarType.LIGHT,
-        ))
-        print(fees.items[0].toll_fee)
+        menus = await client.restarea.food_menus(num_of_rows=5)
+        for menu in menus.items:
+            print(menu.rest_area_name, menu.food_name, menu.price)
 
 
 asyncio.run(main())
@@ -195,8 +188,8 @@ client = KrexClient(
 | 교통 | `traffic.flow_all()` | `data.ex.co.kr` | `Page[TrafficFlow]` |
 | 교통 | `traffic.incident()` | `data.ex.co.kr` | `Page[Incident]` |
 | 교통 | `traffic.vds_raw()`, `traffic.avc_raw()` | `data.ex.co.kr` | `Page[dict]` |
-| 통행료 | `tollfee.between_tollgates()` | `data.ex.co.kr` | `Page[TollFee]` |
-| 통행료 | `tollfee.tollgate_list()` | `data.ex.co.kr` | `Page[Tollgate]` |
+| 통행료 | `tollfee.between_tollgates()` (현재 포털 404) | `data.ex.co.kr` | `Page[TollFee]` |
+| 통행료 | `tollfee.tollgate_list()` (현재 포털 404) | `data.ex.co.kr` | `Page[Tollgate]` |
 | 휴게소 | `restarea.route_facilities()` | `data.ex.co.kr` | `Page[RestAreaRouteFacility]` |
 | 휴게소 | `restarea.list_all()` | `data.go.kr` | `Page[RestArea]` |
 | 휴게소 | `restarea.weather()`, `latest_weather()` | `data.ex.co.kr` | `Page[RestAreaWeather]` |
@@ -237,9 +230,8 @@ if weather:
 Streamlit 같은 외부 디버그 UI에서는 `debug_call()` 결과의 `catalog` 필드를 Debug Trace 탭에 그대로 표시할 수 있습니다.
 
 ```python
-import streamlit as st
-from krex import KrexClient
 import asyncio
+from krex import KrexClient
 
 
 async def main() -> None:
@@ -324,9 +316,8 @@ if flow:
 한국도로공사 `data.ex.co.kr`의 휴게소별 날씨 정보는 `restarea.weather()`로 특정 기준일/시각을 조회하고, `restarea.latest_weather()`로 최근 비어 있지 않은 시간대를 찾습니다.
 
 ```python
-import streamlit as st
-from krex import KrexClient
 import asyncio
+from krex import KrexClient
 
 
 async def main() -> None:

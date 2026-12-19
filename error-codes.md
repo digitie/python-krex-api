@@ -20,20 +20,22 @@
 | `url` | `str / None` | 가능한 경우 요청 URL |
 | `params` | `dict / None` | 가능한 경우 키를 마스킹한 요청 인자 |
 | `http_status` | `int / None` | HTTP 상태가 판별된 오류의 상태값 |
-| `retry_after` | `int / None` | 선택 필드. 현재 HTTP 계층은 자동으로 채우지 않는다. |
+| `retry_after` | `int / None` | HTTP 429 응답에 정수 `Retry-After` 헤더가 있으면 채워집니다. |
 
 ## HTTP 상태와 재시도
 
 | 조건 | 결과 |
 |---|---|
-| 400, 404 | `KrexBadRequestError` |
+| 400, 404 및 기타 4xx | `KrexBadRequestError` |
 | 401, 403 | `KrexAuthError`, 재시도하지 않음 |
-| 429 | `KrexQuotaExceededError`, 재시도하지 않음 |
+| 429 | `KrexQuotaExceededError`, 재시도하지 않음 (`Retry-After` 정수 파싱) |
 | 5xx | 재시도 후 `KrexServerError` |
+| 기타 비-2xx (예: 3xx) | `KrexError` |
 | HTTPX timeout | 재시도 후 `KrexTimeoutError` |
 | 다른 HTTPX 네트워크/전송 오류 | 재시도 후 `KrexConnectionError` |
 | 리다이렉트 상한 초과 | `KrexConnectionError`, 재시도하지 않음 |
-| JSON 파싱/응답 구조/모델 변환 실패 | `KrexParseError` |
+| JSON 파싱/응답 구조/모델 변환 실패 | `KrexParseError` (일부 행 실패는 `KrexPartialParseError`) |
+| `data.go.kr` HTTP 200 XML 게이트웨이 오류 | `returnReasonCode` 기반 `KrexAuthError`/`KrexQuotaExceededError` 등 |
 | 토큰 대기/본문 읽기 취소 | `asyncio.CancelledError`를 그대로 전달 |
 
 기본 timeout은 10초, max_retries는 2이며 최초 요청을 포함하면 최대 3회다.

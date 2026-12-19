@@ -7,16 +7,17 @@ import traceback as _traceback
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, is_dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, cast
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
-from ._http import _redact_secrets
+from ._http import _KEY_QUERY, _redact_secrets
 from .exceptions import KrexError
+
+KST = timezone(timedelta(hours=9), "KST")
 
 SENSITIVE_KEYS = frozenset(
     {
@@ -109,6 +110,8 @@ def redact_sensitive(obj: Any) -> Any:
         return result
     if isinstance(obj, (list, tuple, set, frozenset)):
         return [redact_sensitive(value) for value in obj]
+    if isinstance(obj, str):
+        return _KEY_QUERY.sub(r"\1<REDACTED>", obj)
     return obj
 
 
@@ -137,8 +140,8 @@ def build_fixture(
         "input": redact_sensitive(jsonable(input_data)),
         "request": redact_sensitive(jsonable(request_data)),
         "response": redact_sensitive(jsonable(response_data)),
-        "parsed": jsonable(parsed_result),
-        "processed": jsonable(processed_result),
+        "parsed": redact_sensitive(jsonable(parsed_result)),
+        "processed": redact_sensitive(jsonable(processed_result)),
         "assertion": assertion
         or {
             "mode": "snapshot",
@@ -146,7 +149,7 @@ def build_fixture(
             "required_fields": [],
         },
         "meta": {
-            "created_at": datetime.now(ZoneInfo("Asia/Seoul")).isoformat(),
+            "created_at": datetime.now(KST).isoformat(),
             "library_version": library_version,
             "source": source,
         },
@@ -270,5 +273,5 @@ def safe_debug_value(obj: Any, secrets: tuple[str | None, ...]) -> Any:
     if isinstance(obj, list):
         return [safe_debug_value(item, secrets) for item in obj]
     if isinstance(obj, str):
-        return _redact_secrets(obj, secrets)
+        return _KEY_QUERY.sub(r"\1<REDACTED>", _redact_secrets(obj, secrets))
     return obj

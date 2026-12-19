@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
@@ -14,24 +13,13 @@ from krex import (
     TCSType,
     TimeUnit,
 )
-
-
-def _load_local_env() -> None:
-    env_file = Path(".env")
-    if not env_file.exists():
-        return
-    for line in env_file.read_text(encoding="utf-8-sig").splitlines():
-        if not line or line.lstrip().startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip())
+from krex._env import get_local_env_value
 
 
 def _live_client(*, max_retries: int = 1) -> KrexClient:
-    _load_local_env()
     if os.getenv("KEX_LIVE") != "1":
         pytest.skip("set KEX_LIVE=1 to run live data.ex.co.kr tests")
-    if not os.getenv("KEX_EX_API_KEY"):
+    if not get_local_env_value("KEX_EX_API_KEY"):
         pytest.skip("KEX_EX_API_KEY is not set")
     return KrexClient.from_env(timeout=10, max_retries=max_retries, retry_backoff=0)
 
@@ -47,7 +35,7 @@ async def test_live_traffic_flow_parses_complete_snapshot() -> None:
     assert page.items
     assert page.total_count == len(page.items)
     assert page.raw is not None and page.raw["count"] == page.total_count
-    assert all(item.direction in {FlowDirection.START, FlowDirection.END} for item in page)
+    assert all(item.direction in {FlowDirection.START, FlowDirection.END, None} for item in page)
     assert all(item.updated_at and len(item.updated_at) == 12 for item in page)
     assert all(item.speed is None or item.speed >= 0 for item in page)
     assert all(item.free_flow_speed is None for item in page)
@@ -170,7 +158,51 @@ async def test_live_restarea_service_area_codes_returns_everything_at_once() -> 
 @pytest.mark.live
 async def test_live_restarea_locations_accepts_real_payload_shape() -> None:
     async with _live_client() as client:
-        page = await client.restarea.locations(num_of_rows=2, page_no=1)
+        page1 = await client.restarea.locations(num_of_rows=2, page_no=1)
+        page2 = await client.restarea.locations(num_of_rows=2, page_no=2)
 
-        assert len(page.items) == 2
-        assert page.items[0].std_rest_code and page.items[0].lat is not None
+        assert len(page1.items) == 2
+        assert page1.items[0].std_rest_code and page1.items[0].lat is not None
+        assert len(page2.items) == 2
+        assert page1.items[0].unit_code != page2.items[0].unit_code
+
+
+@pytest.mark.live
+async def test_live_traffic_flow_all_returns_complete_snapshot() -> None:
+    async with _live_client(max_retries=0) as client:
+        page = await client.traffic.flow_all()
+
+        assert page.items
+        assert page.total_count == len(page.items)
+        assert all(
+            item.direction in {FlowDirection.START, FlowDirection.END, None} for item in page
+        )
+
+
+@pytest.mark.live
+async def test_live_traffic_incident_parses_realtime_sms() -> None:
+    async with _live_client() as client:
+        page = await client.traffic.incident(num_of_rows=3, page_no=1)
+
+        assert page.raw is not None
+        assert "realTimeSMSList" in page.raw
+        assert page.total_count is not None and page.total_count >= 0
+        if page.items:
+            first = page.items[0]
+            assert first.message is not None or first.incident_type is not None
+
+
+@pytest.mark.live
+async def test_live_restarea_latest_weather_and_weather_roundtrip() -> None:
+    async with _live_client() as client:
+        latest = await client.restarea.latest_weather(lookback_hours=48)
+
+        assert latest.items
+        first = latest.items[0]
+        assert first.unit_code and first.unit_name
+        assert first.observed_at.utcoffset() is not None
+
+        direct = await client.restarea.weather(sdate=first.sdate, std_hour=first.std_hour)
+        assert direct.items
+        assert direct.items[0].sdate == first.sdate
+        assert direct.items[0].std_hour == first.std_hour

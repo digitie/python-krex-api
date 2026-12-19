@@ -11,6 +11,7 @@ from krex.exceptions import (
     KrexBadRequestError,
     KrexConfigError,
     KrexConnectionError,
+    KrexError,
     KrexInvalidParameterError,
     KrexNotFoundError,
     KrexParseError,
@@ -20,10 +21,18 @@ from krex.exceptions import (
 
 
 class FakeResponse:
-    def __init__(self, payload: Any = None, *, status_code: int = 200, text: str = "") -> None:
+    def __init__(
+        self,
+        payload: Any = None,
+        *,
+        status_code: int = 200,
+        text: str = "",
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self._payload = payload
         self.status_code = status_code
         self.text = text
+        self.headers = headers or {}
 
     def json(self) -> Any:
         if isinstance(self._payload, Exception):
@@ -379,3 +388,142 @@ def test_the_default_is_five_tps() -> None:
 
     assert DEFAULT_MAX_RPS == 5.0
     assert KrexHttp(ex_api_key="k").max_rps == 5.0
+
+
+def test_httpcore_debug_logs_redact_api_keys(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    with caplog.at_level(logging.DEBUG, logger="httpcore.http11"):
+        logging.getLogger("httpcore.http11").debug(
+            "send_request_headers.started request=<Request [b'GET', "
+            "b'/openapi/test?key=EX_SECRET_123&type=json']>"
+        )
+        logging.getLogger("httpcore").debug(
+            "GET https://api.data.go.kr/test?serviceKey=GO_SECRET_456&type=json"
+        )
+    combined = "\n".join(r.getMessage() for r in caplog.records)
+    assert "EX_SECRET_123" not in combined
+    assert "GO_SECRET_456" not in combined
+    assert "<REDACTED>" in combined
+
+
+@pytest.mark.parametrize(
+    ("status", "exc_type"),
+    [
+        (405, KrexBadRequestError),
+        (422, KrexBadRequestError),
+        (302, KrexError),
+    ],
+)
+async def test_other_non_2xx_statuses_raise_typed_errors_with_url(
+    status: int, exc_type: type[Exception]
+) -> None:
+    http = KrexHttp(
+        ex_api_key="key",
+        retry_backoff=0,
+        max_retries=0,
+        session=FakeSession(FakeResponse({"detail": "nope"}, status_code=status, text="nope")),
+    )
+    with pytest.raises(exc_type) as caught:
+        await http.get_ex("/openapi/test")
+    assert isinstance(caught.value, KrexError)
+    assert caught.value.http_status == status
+    assert caught.value.url == "https://data.ex.co.kr/openapi/test"
+
+
+async def test_http_429_populates_retry_after_and_url() -> None:
+    http = KrexHttp(
+        ex_api_key="key",
+        retry_backoff=0,
+        max_retries=0,
+        session=FakeSession(
+            FakeResponse(status_code=429, text="slow down", headers={"Retry-After": "15"})
+        ),
+    )
+    with pytest.raises(KrexQuotaExceededError) as caught:
+        await http.get_ex("/openapi/test")
+    assert caught.value.retry_after == 15
+    assert caught.value.url == "https://data.ex.co.kr/openapi/test"
+
+
+@pytest.mark.parametrize(
+    ("reason_code", "exc_type"),
+    [
+        ("30", KrexAuthError),
+        ("22", KrexQuotaExceededError),
+        ("03", KrexNotFoundError),
+    ],
+)
+async def test_go_xml_gateway_error_maps_to_typed_error(
+    reason_code: str, exc_type: type[Exception]
+) -> None:
+    xml_body = (
+        "<OpenAPI_ServiceResponse>"
+        "<cmmMsgHeader>"
+        "<errMsg>SERVICE ERROR</errMsg>"
+        "<returnAuthMsg>GATEWAY_ERROR</returnAuthMsg>"
+        f"<returnReasonCode>{reason_code}</returnReasonCode>"
+        "</cmmMsgHeader>"
+        "</OpenAPI_ServiceResponse>"
+    )
+    http = KrexHttp(
+        go_api_key="go-secret",
+        retry_backoff=0,
+        session=FakeSession(FakeResponse(ValueError("not json"), status_code=200, text=xml_body)),
+    )
+    with pytest.raises(exc_type) as caught:
+        await http.get_go("https://api.data.go.kr/openapi/test")
+    assert isinstance(caught.value, KrexError)
+    assert caught.value.code == reason_code
+    assert caught.value.url == "https://api.data.go.kr/openapi/test"
+
+
+@pytest.mark.parametrize("body_value", [None, ""])
+@pytest.mark.parametrize(("code", "exc_type"), [("03", KrexNotFoundError), ("30", KrexAuthError)])
+async def test_go_error_with_null_or_empty_body_maps_header_code(
+    body_value: Any, code: str, exc_type: type[Exception]
+) -> None:
+    payload = {
+        "response": {
+            "header": {"resultCode": code, "resultMsg": "ERR"},
+            "body": body_value,
+        }
+    }
+    http = KrexHttp(
+        go_api_key="go-secret",
+        retry_backoff=0,
+        session=FakeSession(FakeResponse(payload)),
+    )
+    with pytest.raises(exc_type) as caught:
+        await http.get_go("https://api.data.go.kr/openapi/test")
+    assert isinstance(caught.value, KrexError)
+    assert caught.value.code == code
+    assert caught.value.url == "https://api.data.go.kr/openapi/test"
+
+
+async def test_protect_error_redacts_partial_parse_error_items() -> None:
+    from krex.exceptions import KrexPartialParseError
+    from krex.models import TrafficFlow
+
+    http = KrexHttp(ex_api_key="EX_SUPER_SECRET")
+    item = TrafficFlow(
+        conzone_id="0010CZE010",
+        conzone_name=None,
+        route_no=None,
+        route_name=None,
+        direction=None,
+        speed=None,
+        free_flow_speed=None,
+        congestion_level=None,
+        updated_at=None,
+        raw={"echo": "https://data.ex.co.kr/x?key=EX_SUPER_SECRET"},
+    )
+    exc = KrexPartialParseError(
+        "partial EX_SUPER_SECRET",
+        items=(item,),
+        received_rows=2,
+    )
+    http.protect_error(exc)
+    assert "EX_SUPER_SECRET" not in str(exc)
+    assert "EX_SUPER_SECRET" not in str(exc.items[0].raw)
+    assert "<REDACTED>" in exc.items[0].raw["echo"]
