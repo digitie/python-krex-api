@@ -17,6 +17,7 @@ from krex import (
     KrexClient,
     KrexInvalidParameterError,
     KrexParseError,
+    KrexPartialParseError,
     MenuSeason,
     ServiceAreaClass,
 )
@@ -66,7 +67,8 @@ async def test_food_menus_calls_0502_and_parses_real_rows() -> None:
 async def test_food_menu_rejects_unknown_values_like_other_parsers(change: dict[str, str]) -> None:
     """모르는 코드·값은 결측으로 바꾸지 않는다(저장소 관례).
 
-    한 행뿐이면 파싱 오류, 섞여 있으면 그 행만 빠진다.
+    한 행뿐이면 KrexParseError, 유효·무효 행이 섞여 있으면 KrexPartialParseError를 내고
+    유효 행은 exc.items로 격리 제공한다(조용히 버리지 않는다).
     """
     good = _fixture("0502-restBestfoodList.json")["list"][0]
     bad = {**good, "seq": "999999", **change}
@@ -77,8 +79,14 @@ async def test_food_menu_rejects_unknown_values_like_other_parsers(change: dict[
 
     session = FakeSession(ex_payload([good, bad]))
     client = KrexClient(ex_api_key="ex-key", retry_backoff=0, session=session)
-    page = await client.restarea.food_menus()
-    assert [menu.seq for menu in page.items] == [good["seq"]]
+    with pytest.raises(KrexPartialParseError) as caught:
+        await client.restarea.food_menus()
+    assert [menu.seq for menu in caught.value.items] == [good["seq"]]
+    assert (caught.value.received_rows, caught.value.parsed_rows, caught.value.invalid_rows) == (
+        2,
+        1,
+        1,
+    )
 
 
 @pytest.mark.parametrize("call", ["food_menus", "locations"])

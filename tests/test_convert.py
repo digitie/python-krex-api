@@ -19,6 +19,11 @@ def test_scalar_conversions_match_public_api_strings() -> None:
     assert to_int_or_none("1,994원") == 1994
     assert to_float_or_none("+12.5") == 12.5
     assert to_float_or_none("87.5km/h") == 87.5
+    assert to_float_or_none("1e-5") == pytest.approx(1e-5)
+    assert to_float_or_none(1e-5) == pytest.approx(1e-5)
+    assert to_float_or_none("-2.5E+3") == pytest.approx(-2500.0)
+    assert to_float_or_none(".5") == pytest.approx(0.5)
+    assert to_float_or_none("-.5") == pytest.approx(-0.5)
     assert to_date_or_none("20260430") == date(2026, 4, 30)
     assert to_date_or_none("2026-04-30") == date(2026, 4, 30)
     assert to_bool_yn("Y") is True

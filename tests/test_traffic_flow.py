@@ -53,8 +53,9 @@ async def test_live_fixture_semantics_and_request() -> None:
 @pytest.mark.parametrize("grade, expected", [
     ("0", None), ("1", CongestionLevel.SMOOTH),
     ("2", CongestionLevel.SLOW), ("3", CongestionLevel.STOP),
+    (None, None), ("", None), (" ", None),
 ])
-async def test_official_grades_and_missing_speed(grade: str, expected: Any) -> None:
+async def test_official_grades_and_missing_speed(grade: str | None, expected: Any) -> None:
     raw = sample()
     raw["list"][0].update(grade=grade, speed="-1")
     async with KrexClient(ex_api_key="test", session=FakeSession(raw)) as client:

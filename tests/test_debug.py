@@ -138,3 +138,37 @@ def test_redact_sensitive_recurses_through_lists() -> None:
     redacted = redact_sensitive({"items": [{"serviceKey": "secret"}, {"value": "ok"}]})
 
     assert redacted == {"items": [{"serviceKey": "<REDACTED>"}, {"value": "ok"}]}
+
+
+def test_redact_sensitive_and_fixture_mask_query_strings_and_parsed_payloads(
+    tmp_path: Any,
+) -> None:
+    from krex.debug import exception_to_debug_error
+
+    raw_url = "https://data.ex.co.kr/openapi/test?key=TOPSECRET&type=json&serviceKey=GOSECRET"
+    assert "TOPSECRET" not in redact_sensitive(raw_url)
+    assert "GOSECRET" not in redact_sensitive(raw_url)
+
+    err_dict = exception_to_debug_error(RuntimeError(f"failed calling {raw_url}"))
+    assert "TOPSECRET" not in err_dict["message"]
+    assert "GOSECRET" not in err_dict["message"]
+    assert "TOPSECRET" not in err_dict["traceback"]
+
+    path = save_fixture(
+        base_dir=tmp_path,
+        function_name="traffic.flow",
+        case_name="Parsed Redaction",
+        description="parsed/processed 키 마스킹 확인",
+        input_data={},
+        request_data={},
+        response_data={},
+        parsed_result={"items": [{"raw": {"url": raw_url, "api_key": "K1"}}]},
+        processed_result={"items": [{"raw": {"serviceKey": "K2", "link": raw_url}}]},
+    )
+    fixture = json.loads(path.read_text(encoding="utf-8"))
+    serialized = json.dumps(fixture, ensure_ascii=False)
+    assert "TOPSECRET" not in serialized
+    assert "GOSECRET" not in serialized
+    assert "K1" not in serialized
+    assert "K2" not in serialized
+    assert fixture["meta"]["created_at"].endswith("+09:00")

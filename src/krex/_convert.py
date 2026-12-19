@@ -34,7 +34,7 @@ def to_float_or_none(value: Any) -> float | None:
     if text.upper() in {"X", "-", "N/A", "NA"}:
         return None
     normalized = text.replace(",", "")
-    match = re.fullmatch(r"([-+]?\d+(?:\.\d+)?)(?:\D+)?", normalized)
+    match = re.fullmatch(r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)(?:\D+)?", normalized)
     if match is None:
         raise ValueError(f"expected float-compatible value, got {value!r}")
     return float(match.group(1))

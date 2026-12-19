@@ -16,11 +16,20 @@ async def test_live_go_restarea_standard() -> None:
     if not get_local_env_value("DATA_GO_KR_SERVICE_KEY"):
         pytest.skip("DATA_GO_KR_SERVICE_KEY is not set")
     async with KrexClient.from_env(timeout=20, max_retries=1) as client:
-        page = await client.restarea.list_all(num_of_rows=1)
-        assert page.raw is not None
-        assert page.total_count is not None
-        assert page.items
-        assert isinstance(page.items[0].name, str)
+        page1 = await client.restarea.list_all(num_of_rows=2, page_no=1)
+        assert page1.raw is not None
+        assert page1.total_count is not None and page1.total_count > 0
+        assert len(page1.items) == 2
+        first = page1.items[0]
+        assert isinstance(first.name, str) and first.name
+        assert first.route_name is not None
+        assert first.has_gas_station in {True, False, None}
+        assert first.lat is None or (33 <= first.lat <= 39)
+        assert first.lon is None or (124 <= first.lon <= 132)
+
+        page2 = await client.restarea.list_all(num_of_rows=2, page_no=2)
+        assert page2.items
+        assert page2.items[0].name != first.name
 
 
 async def test_live_ex_debug() -> None:

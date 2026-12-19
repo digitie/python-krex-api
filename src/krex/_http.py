@@ -6,13 +6,17 @@ import asyncio
 import inspect
 import logging
 import re
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from enum import Enum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 from urllib.parse import quote, quote_plus
+
+from pydantic import BaseModel
 
 from ._convert import normalize_items, to_int_or_none
 from ._httpx import send_after_token
@@ -27,6 +31,7 @@ from .exceptions import (
     KrexMissingParameterError,
     KrexNotFoundError,
     KrexParseError,
+    KrexPartialParseError,
     KrexQuotaExceededError,
     KrexSchemaDriftError,
     KrexServerError,
@@ -50,7 +55,7 @@ DEFAULT_USER_AGENT = _default_user_agent()
 data.ex.co.kr WAF가 2026-10-08부터 흔한 HTTP 라이브러리 기본값(`python-httpx/*`, `curl/*`)을
 `400 Request Blocked`로 막는다. 호출자가 넘긴 session은 그 설정(헤더 포함)을 그대로 쓴다.
 """
-_KEY_QUERY = re.compile(r"(?i)([?&](?:key|servicekey)=)[^&\s\"<>]+")
+_KEY_QUERY = re.compile(r"(?i)([?&](?:key|servicekey)=)[^&\s\"'<>)\]]+")
 
 
 class _KeyLogFilter(logging.Filter):
@@ -60,7 +65,17 @@ class _KeyLogFilter(logging.Filter):
         return True
 
 
-logging.getLogger("httpx").addFilter(_KeyLogFilter())
+_KEY_LOG_FILTER = _KeyLogFilter()
+for _logger_name in (
+    "httpx",
+    "httpcore",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+):
+    logging.getLogger(_logger_name).addFilter(_KEY_LOG_FILTER)
 
 
 def _load_httpx() -> Any:
@@ -147,6 +162,8 @@ class KrexHttp:
         exc.params = _redact_payload(exc.params, secrets)
         if exc.url is not None:
             exc.url = _redact_secrets(exc.url, secrets)
+        if isinstance(exc, KrexPartialParseError):
+            exc.items = tuple(_redact_payload(item, secrets) for item in exc.items)
 
     async def get_ex(self, path: str, params: dict[str, Any] | None = None) -> NormalizedPayload:
         key = normalize_api_key(self.ex_api_key)
@@ -222,7 +239,7 @@ class KrexHttp:
                 if 500 <= response.status_code < 600 and attempt < attempts - 1:
                     await self._sleep_before_retry(attempt)
                     continue
-                return self._raise_for_response(response, provider=provider, params=params)
+                return self._raise_for_response(response, provider=provider, params=params, url=url)
         except KrexError as exc:
             self.protect_error(exc)
             raise exc from None
@@ -256,27 +273,37 @@ class KrexHttp:
         *,
         provider: str,
         params: dict[str, Any],
+        url: str | None = None,
     ) -> NormalizedPayload:
         status = int(response.status_code)
         masked_params = _mask_params(params)
         headers = _response_headers(response)
         secrets = (self.ex_api_key, self.go_api_key)
+        endpoint = url or str((self.last_request or {}).get("url") or "")
+        err_url = endpoint or None
         body_preview = _redact_secrets(response.text, secrets)[:200]
         if status in (401, 403):
             self.last_response = _debug_response(status, headers, body_preview)
             raise KrexAuthError(
                 f"HTTP {status}: {body_preview}",
                 http_status=status,
+                url=err_url,
                 params=masked_params,
             )
         if status == 400:
             self.last_response = _debug_response(status, headers, body_preview)
-            raise KrexBadRequestError(body_preview, http_status=status, params=masked_params)
+            raise KrexBadRequestError(
+                body_preview,
+                http_status=status,
+                url=err_url,
+                params=masked_params,
+            )
         if status == 404:
             self.last_response = _debug_response(status, headers, body_preview)
             raise KrexBadRequestError(
                 "endpoint not found",
                 http_status=status,
+                url=err_url,
                 params=masked_params,
             )
         if status == 429:
@@ -284,6 +311,16 @@ class KrexHttp:
             raise KrexQuotaExceededError(
                 body_preview,
                 http_status=status,
+                retry_after=_parse_retry_after(headers),
+                url=err_url,
+                params=masked_params,
+            )
+        if 400 <= status < 500:
+            self.last_response = _debug_response(status, headers, body_preview)
+            raise KrexBadRequestError(
+                f"HTTP {status}: {body_preview}",
+                http_status=status,
+                url=err_url,
                 params=masked_params,
             )
         if 500 <= status < 600:
@@ -291,6 +328,15 @@ class KrexHttp:
             raise KrexServerError(
                 f"HTTP {status}: {body_preview}",
                 http_status=status,
+                url=err_url,
+                params=masked_params,
+            )
+        if status < 200 or status >= 300:
+            self.last_response = _debug_response(status, headers, body_preview)
+            raise KrexError(
+                f"HTTP {status}: {body_preview}",
+                http_status=status,
+                url=err_url,
                 params=masked_params,
             )
 
@@ -298,9 +344,18 @@ class KrexHttp:
             payload = response.json()
         except ValueError as exc:
             self.last_response = _debug_response(status, headers, body_preview)
+            if provider == "go":
+                _maybe_raise_go_xml_error(
+                    response.text,
+                    body_preview=body_preview,
+                    params=masked_params,
+                    url=err_url,
+                    http_status=status,
+                )
             raise KrexParseError(
                 f"JSON parse failure: {exc}",
                 http_status=status,
+                url=err_url,
                 params=masked_params,
             ) from exc
         self.last_response = _debug_response(status, headers, _redact_payload(payload, secrets))
@@ -308,10 +363,11 @@ class KrexHttp:
             raise KrexParseError(
                 "response JSON must be an object",
                 response=payload,
+                http_status=status,
+                url=err_url,
                 params=masked_params,
             )
 
-        endpoint = str((self.last_request or {}).get("url") or "")
         if provider == "go" or "response" in payload:
             return _normalize_go_payload(payload, params=masked_params, endpoint=endpoint)
         return _normalize_ex_payload(payload, params=masked_params, endpoint=endpoint)
@@ -327,20 +383,21 @@ def _normalize_ex_payload(
     else:
         code = "SUCCESS"
     message = str(payload.get("message") or payload.get("resultMsg") or "")
+    err_url = endpoint or None
     if code not in {"SUCCESS", "INFO-000", "00"}:
-        _raise_ex_code(code, message, payload, params)
+        _raise_ex_code(code, message, payload, params, url=err_url)
 
     raw_items = _ex_items(payload)
     try:
         items = normalize_items(raw_items, "items")
     except TypeError as exc:
-        raise KrexParseError(str(exc), response=payload, params=params) from exc
+        raise KrexParseError(str(exc), response=payload, url=err_url, params=params) from exc
     try:
         page_no = to_int_or_none(payload.get("pageNo"))
         num_of_rows = to_int_or_none(payload.get("numOfRows"))
         total_count = to_int_or_none(_first_present(payload, "count", "totalCount"))
     except ValueError as exc:
-        raise KrexParseError(str(exc), response=payload, params=params) from exc
+        raise KrexParseError(str(exc), response=payload, url=err_url, params=params) from exc
     _check_envelope(
         items, total_count, page_no, num_of_rows,
         params=params, endpoint=endpoint, list_keys=_EX_LIST_KEYS, present=sorted(payload),
@@ -357,22 +414,38 @@ def _normalize_ex_payload(
 def _normalize_go_payload(
     payload: dict[str, Any], *, params: dict[str, Any], endpoint: str = ""
 ) -> NormalizedPayload:
+    err_url = endpoint or None
     try:
         response = payload.get("response", payload)
         header = response["header"]
-        body = response.get("body", {})
     except (KeyError, TypeError) as exc:
         raise KrexParseError(
             "data.go.kr response did not contain response.header",
             response=payload,
+            url=err_url,
+            params=params,
         ) from exc
-    if not isinstance(header, dict) or not isinstance(body, dict):
-        raise KrexParseError("data.go.kr header/body must be objects", response=payload)
+    if not isinstance(header, dict):
+        raise KrexParseError(
+            "data.go.kr header must be an object",
+            response=payload,
+            url=err_url,
+            params=params,
+        )
 
     code = str(header.get("resultCode", ""))
     message = str(header.get("resultMsg", ""))
     if code != "00":
-        _raise_go_code(code, message, payload, params)
+        _raise_go_code(code, message, payload, params, url=err_url)
+
+    body = response.get("body", {})
+    if not isinstance(body, dict):
+        raise KrexParseError(
+            "data.go.kr header/body must be objects",
+            response=payload,
+            url=err_url,
+            params=params,
+        )
 
     raw_items = body.get("items", [])
     if isinstance(raw_items, dict) and "item" in raw_items:
@@ -380,13 +453,13 @@ def _normalize_go_payload(
     try:
         items = normalize_items(raw_items, "response.body.items")
     except TypeError as exc:
-        raise KrexParseError(str(exc), response=payload, params=params) from exc
+        raise KrexParseError(str(exc), response=payload, url=err_url, params=params) from exc
     try:
         page_no = to_int_or_none(body.get("pageNo"))
         num_of_rows = to_int_or_none(body.get("numOfRows"))
         total_count = to_int_or_none(body.get("totalCount"))
     except ValueError as exc:
-        raise KrexParseError(str(exc), response=payload, params=params) from exc
+        raise KrexParseError(str(exc), response=payload, url=err_url, params=params) from exc
     _check_envelope(
         items, total_count, page_no, num_of_rows,
         params=params, endpoint=endpoint, list_keys=("items",), present=sorted(body),
@@ -472,9 +545,18 @@ def _raise_ex_code(
     message: str,
     payload: dict[str, Any],
     params: dict[str, Any],
+    *,
+    url: str | None = None,
+    http_status: int | None = None,
 ) -> None:
     text = f"data.ex.co.kr returned {code}: {message}"
-    kwargs: dict[str, Any] = {"code": code, "response": payload, "params": params}
+    kwargs: dict[str, Any] = {
+        "code": code,
+        "response": payload,
+        "url": url,
+        "params": params,
+        "http_status": http_status,
+    }
     if code in {"INVALID_KEY", "EXPIRED_KEY", "NO_REGISTERED_KEY"}:
         raise KrexAuthError(text, **kwargs)
     if code == "EXCEEDED_LIMIT":
@@ -497,9 +579,18 @@ def _raise_go_code(
     message: str,
     payload: dict[str, Any],
     params: dict[str, Any],
+    *,
+    url: str | None = None,
+    http_status: int | None = None,
 ) -> None:
     text = f"data.go.kr returned {code}: {message}"
-    kwargs: dict[str, Any] = {"code": code, "response": payload, "params": params}
+    kwargs: dict[str, Any] = {
+        "code": code,
+        "response": payload,
+        "url": url,
+        "params": params,
+        "http_status": http_status,
+    }
     if code in {"01", "02", "04"}:
         raise KrexServerError(text, **kwargs)
     if code == "03":
@@ -517,6 +608,58 @@ def _raise_go_code(
     if code == "22":
         raise KrexQuotaExceededError(text, **kwargs)
     raise KrexError(text, **kwargs)
+
+
+def _maybe_raise_go_xml_error(
+    text: str,
+    *,
+    body_preview: str,
+    params: dict[str, Any],
+    url: str | None,
+    http_status: int,
+) -> None:
+    stripped = text.lstrip()
+    if not stripped.startswith("<"):
+        return
+    try:
+        root = ET.fromstring(stripped)
+    except ET.ParseError:
+        return
+    code = _xml_text(root, "returnReasonCode") or _xml_text(root, "resultCode")
+    if not code or code == "00":
+        return
+    message = (
+        _xml_text(root, "returnAuthMsg")
+        or _xml_text(root, "errMsg")
+        or _xml_text(root, "resultMsg")
+        or ""
+    )
+    _raise_go_code(
+        code,
+        message,
+        {"xml": body_preview},
+        params,
+        url=url,
+        http_status=http_status,
+    )
+
+
+def _xml_text(root: ET.Element, tag_name: str) -> str | None:
+    for elem in root.iter():
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag == tag_name and elem.text and elem.text.strip():
+            return elem.text.strip()
+    return None
+
+
+def _parse_retry_after(headers: dict[str, str]) -> int | None:
+    for key, value in headers.items():
+        if key.lower() == "retry-after":
+            text = value.strip()
+            if text.isascii() and text.isdigit():
+                return int(text)
+            return None
+    return None
 
 
 def _mask_value(value: str) -> str:
@@ -544,6 +687,15 @@ def _redact_secrets(text: str, secrets: tuple[str | None, ...]) -> str:
 
 
 def _redact_payload(value: Any, secrets: tuple[str | None, ...]) -> Any:
+    if isinstance(value, Enum):
+        return value
+    if isinstance(value, BaseModel):
+        return value.model_copy(
+            update={
+                name: _redact_payload(getattr(value, name), secrets)
+                for name in type(value).model_fields
+            }
+        )
     if isinstance(value, dict):
         return {key: _redact_payload(item, secrets) for key, item in value.items()}
     if isinstance(value, list):

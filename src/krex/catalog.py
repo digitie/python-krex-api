@@ -87,7 +87,7 @@ _CATALOG: tuple[ApiCatalogItem, ...] = (
         "/openapi/odtraffic/trafficAmountByRealtime",
         "Page[TrafficFlow]",
         "하나의 전체 응답에 포함된 모든 VDS 관측값을 필터·페이지 분할 없이 반환합니다.",
-        live_verified=False,
+        live_verified=True,
         fixture_supported=True,
     ),
     _ex(
@@ -146,6 +146,7 @@ _CATALOG: tuple[ApiCatalogItem, ...] = (
         "공공데이터포털 표준 휴게소 정보입니다.",
         dataset_id="15025446",
         service_key_url="https://www.data.go.kr/data/15025446/standard.do",
+        live_verified=True,
     ),
     _ex(
         "restarea.weather",
@@ -153,7 +154,7 @@ _CATALOG: tuple[ApiCatalogItem, ...] = (
         "/openapi/restinfo/restWeatherList",
         "Page[RestAreaWeather]",
         "휴게소별 관측 시각의 날씨 정보입니다.",
-        live_verified=False,
+        live_verified=True,
         fixture_supported=True,
     ),
     _ex(
@@ -162,7 +163,7 @@ _CATALOG: tuple[ApiCatalogItem, ...] = (
         "/openapi/restinfo/restWeatherList",
         "Page[RestAreaWeather]",
         "지정 시각부터 과거 방향으로 조회 가능한 최신 휴게소 날씨입니다.",
-        live_verified=False,
+        live_verified=True,
     ),
     _ex(
         "restarea.fuel_prices",

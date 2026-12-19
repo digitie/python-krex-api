@@ -261,6 +261,8 @@ class TrafficService:
     ) -> Page[TrafficByIc]:
         try:
             _require(unit_code, "unit_code")
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/trafficapi/trafficIc",
                 {
@@ -293,6 +295,8 @@ class TrafficService:
     ) -> Page[dict[str, Any]]:
         try:
             _require(route_no, "route_no")
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/trafficapi/trafficRoute",
                 {
@@ -395,6 +399,8 @@ class TrafficService:
         """
 
         try:
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return _validate_realtime_sms_page(
                 await self._client._page_ex(
                     "/openapi/burstInfo/realTimeSms",
@@ -422,8 +428,9 @@ class TrafficService:
         try:
             _require(vds_id, "vds_id")
             _require(std_date, "std_date")
-            query = {"vdsId": vds_id, "stdDate": std_date}
-            query.update(params)
+            query = dict(params)
+            query["vdsId"] = vds_id
+            query["stdDate"] = std_date
             return await self._client._page_ex("/openapi/trafficapi/avcRaw", query, dict)
         except KrexError as exc:
             self._client._http.protect_error(exc)
@@ -447,6 +454,8 @@ class TollfeeService:
         try:
             _require(start_unit_code, "start_unit_code")
             _require(end_unit_code, "end_unit_code")
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/tollfee/tollFeeBetweenTcs",
                 {
@@ -466,6 +475,8 @@ class TollfeeService:
 
     async def tollgate_list(self, *, num_of_rows: int = 1000, page_no: int = 1) -> Page[Tollgate]:
         try:
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/business/openapibusinessunit",
                 {"numOfRows": num_of_rows, "pageNo": page_no},
@@ -493,6 +504,8 @@ class RestareaService:
         page_no: int = 1,
     ) -> Page[RestAreaRouteFacility]:
         try:
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/business/serviceAreaRoute",
                 {
@@ -520,6 +533,8 @@ class RestareaService:
         page_no: int = 1,
     ) -> Page[RestArea]:
         try:
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_go(
                 "https://api.data.go.kr/openapi/tn_pubr_public_rest_area_api",
                 {
@@ -543,9 +558,14 @@ class RestareaService:
         std_hour: str | int,
     ) -> Page[RestAreaWeather]:
         try:
+            try:
+                formatted_sdate = _format_sdate(sdate)
+                formatted_hour = _format_hour(std_hour)
+            except ValueError as exc:
+                raise KrexInvalidParameterError(str(exc)) from None
             return await self._client._page_ex(
                 "/openapi/restinfo/restWeatherList",
-                {"sdate": _format_sdate(sdate), "stdHour": _format_hour(std_hour)},
+                {"sdate": formatted_sdate, "stdHour": formatted_hour},
                 parse_rest_area_weather,
                 _REST_AREA_WEATHER,
             )
@@ -567,10 +587,14 @@ class RestareaService:
         """
 
         try:
+            if isinstance(lookback_hours, bool) or not isinstance(lookback_hours, int):
+                raise KrexInvalidParameterError("lookback_hours must be an integer")
             if lookback_hours < 0:
-                raise ValueError("lookback_hours must be >= 0")
+                raise KrexInvalidParameterError("lookback_hours must be >= 0")
             if lookback_hours > _MAX_LATEST_WEATHER_LOOKBACK_HOURS:
-                raise ValueError(f"lookback_hours must be <= {_MAX_LATEST_WEATHER_LOOKBACK_HOURS}")
+                raise KrexInvalidParameterError(
+                    f"lookback_hours must be <= {_MAX_LATEST_WEATHER_LOOKBACK_HOURS}"
+                )
             base = _as_kst(when) if when is not None else datetime.now(KST)
             base = base.replace(minute=0, second=0, microsecond=0)
             last_raw: dict[str, Any] | None = None
@@ -603,6 +627,7 @@ class RestareaService:
         """
         try:
             _require_max_rows(num_of_rows)
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/restinfo/restBestfoodList",
                 {
@@ -653,6 +678,7 @@ class RestareaService:
         """
         try:
             _require_max_rows(num_of_rows)
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/locationinfo/locationinfoRest",
                 {"routeNo": route_no, "numOfRows": num_of_rows, "pageNo": page_no},
@@ -676,6 +702,8 @@ class RestareaService:
         page_no: int = 1,
     ) -> Page[RestAreaFuelPrice]:
         try:
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/business/curStateStation",
                 {
@@ -706,6 +734,8 @@ class RestareaService:
         page_no: int = 1,
     ) -> Page[dict[str, Any]]:
         try:
+            _require_positive_int(num_of_rows, "num_of_rows")
+            _require_positive_int(page_no, "page_no")
             return await self._client._page_ex(
                 "/openapi/business/conveniServiceArea",
                 {
@@ -834,12 +864,22 @@ class ReferenceService:
             "in_out": {item.value: item.label for item in IOType},
             "time_unit": {item.value: item.label for item in TimeUnit},
             "direction": {item.value: item.label for item in Direction},
+            "flow_direction": {item.value: item.label for item in FlowDirection},
             "congestion": {item.value: item.label for item in CongestionLevel},
             "discount": {item.value: item.label for item in DiscountType},
+            "menu_season": {item.value: item.label for item in MenuSeason},
+            "service_area_class": {item.value: item.label for item in ServiceAreaClass},
+            "coordinate_system": {item.value: item.label for item in CoordinateSystem},
         }
 
 
-def _parse_page(payload: NormalizedPayload, parser: Callable[[dict[str, Any]], T]) -> Page[T]:
+def _parse_page(
+    payload: NormalizedPayload,
+    parser: Callable[[dict[str, Any]], T],
+    *,
+    partial_error_code: str = "PARTIAL_PARSE_ERROR",
+    partial_error_prefix: str = "response contains invalid records",
+) -> Page[T]:
     parsed = []
     first_error: tuple[Exception, dict[str, Any]] | None = None
     for row in payload.items:
@@ -848,11 +888,21 @@ def _parse_page(payload: NormalizedPayload, parser: Callable[[dict[str, Any]], T
         except (KeyError, TypeError, ValueError) as exc:
             if first_error is None:
                 first_error = (exc, row)
-    if not parsed and first_error is not None:
-        error, error_row = first_error
-        raise KrexParseError(
-            f"failed to parse response record: {error}", response=error_row
-        ) from error
+    if first_error is not None:
+        if not parsed:
+            error, error_row = first_error
+            raise KrexParseError(
+                f"failed to parse response record: {error}", response=error_row
+            ) from error
+        raise KrexPartialParseError(
+            f"{partial_error_prefix} "
+            f"(received_rows={len(payload.items)}, parsed_rows={len(parsed)}, "
+            f"invalid_rows={len(payload.items) - len(parsed)})",
+            code=partial_error_code,
+            response=payload.raw,
+            items=tuple(parsed),
+            received_rows=len(payload.items),
+        )
     return Page(
         items=tuple(parsed),
         page_no=payload.page_no,
@@ -1139,17 +1189,12 @@ def _parse_traffic_flow_page(payload: NormalizedPayload) -> Page[TrafficFlow]:
         or int(count) != len(payload.items)
     ):
         raise KrexParseError("traffic flow count must match the complete list", response=raw)
-    page = _parse_page(payload, _traffic_flow)
-    if len(page.items) != len(payload.items):
-        # 기본은 실패다. 무효 행을 격리하기로 한 소비자만 하위 예외의 유효 행·건수를 쓴다.
-        raise KrexPartialParseError(
-            "traffic flow response contains invalid records "
-            f"(received_rows={len(payload.items)}, parsed_rows={len(page.items)}, "
-            f"invalid_rows={len(payload.items) - len(page.items)})",
-            code="TRAFFIC_FLOW_INVALID_RECORDS", response=raw,
-            items=page.items, received_rows=len(payload.items),
-        )
-    return page
+    return _parse_page(
+        payload,
+        _traffic_flow,
+        partial_error_code="TRAFFIC_FLOW_INVALID_RECORDS",
+        partial_error_prefix="traffic flow response contains invalid records",
+    )
 
 
 def _traffic_flow(row: dict[str, Any]) -> TrafficFlow:
@@ -1168,10 +1213,14 @@ def _traffic_flow(row: dict[str, Any]) -> TrafficFlow:
         CongestionLevel, _get(row, "congestionLevel", "conzoneGrade")
     )
     if "grade" in row:
-        congestion_level = {
-            "0": None, "1": CongestionLevel.SMOOTH,
-            "2": CongestionLevel.SLOW, "3": CongestionLevel.STOP,
-        }[str(row["grade"]).strip()]
+        raw_grade = strip_or_none(row["grade"])
+        if raw_grade is None:
+            congestion_level = None
+        else:
+            congestion_level = {
+                "0": None, "1": CongestionLevel.SMOOTH,
+                "2": CongestionLevel.SLOW, "3": CongestionLevel.STOP,
+            }[raw_grade]
     updated_at = strip_or_none(_get(row, "updTime", "updateTime", "updatedAt"))
     if "stdDate" in row or "stdHour" in row:
         day = str(_required(row, "stdDate")).strip()
@@ -1427,8 +1476,17 @@ def _rest_area_location(row: dict[str, Any]) -> RestAreaLocation:
     )
 
 
+def _require_positive_int(value: int, field: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise KrexInvalidParameterError(f"{field} must be a positive integer")
+
+
 def _require_max_rows(num_of_rows: int) -> None:
-    if not 1 <= num_of_rows <= EX_MAX_ROWS:
+    if (
+        isinstance(num_of_rows, bool)
+        or not isinstance(num_of_rows, int)
+        or not 1 <= num_of_rows <= EX_MAX_ROWS
+    ):
         raise KrexInvalidParameterError(f"num_of_rows must be between 1 and {EX_MAX_ROWS}")
 
 
@@ -1437,7 +1495,7 @@ def _clean(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _require(value: str | None, field: str) -> None:
-    if not value:
+    if not isinstance(value, str) or not value.strip():
         raise KrexInvalidParameterError(f"{field} must not be empty")
 
 
@@ -1453,8 +1511,9 @@ def _format_sdate(value: Any) -> str:
     if isinstance(value, date):
         return value.strftime("%Y%m%d")
     text = str(value).strip()
-    if len(text) != 8 or not text.isdigit():
+    if len(text) != 8 or not text.isascii() or not text.isdigit():
         raise ValueError("sdate must be YYYYMMDD")
+    date(int(text[:4]), int(text[4:6]), int(text[6:8]))
     return text
 
 
