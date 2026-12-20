@@ -664,3 +664,8 @@ async with KrexClient() as client:
 한국도로공사의 [전국 표준자료](https://www.data.go.kr/data/15028203/standard.do)를 키 없이 읽는다.
 같은 좌표에 여러 방향이 있으므로 좌표로 중복 제거하지 않는다. `facility_type`은
 `rest_area`이며 주유소·음식점 정보는 제공하지 않는다.
+
+두 요청은 세션의 기본 인증·헤더·쿠키·쿼리를 상속하지 않고 리디렉션을 거부한다.
+세션을 주입할 때는 이벤트 훅이 없는 HTTPX AsyncClient를 사용한다.
+압축하지 않은 표 정의는 512 KiB, 목록은 10 MiB까지 허용한다.
+편의시설과 두 주소는 문자열 또는 null이어야 하며 빈 문자열은 `None`으로 반환한다.
