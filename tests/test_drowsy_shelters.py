@@ -123,3 +123,18 @@ async def test_live_nationwide_shelters():
         len({(s.latitude, s.longitude) for s in page}),
         sum(s.parking_spaces or 0 for s in page),
     )
+
+
+@pytest.mark.parametrize("key", ["ETC_CVNTL", "RDNMADR", "LNMADR"])
+@pytest.mark.parametrize("value", [{"error": "missing"}, ["가"], False, 1])
+async def test_invalid_text_rejects_whole_snapshot(key, value):
+    rows = sample()
+    rows[1][key] = value
+    with pytest.raises(KrexParseError):
+        await download(rows)
+
+
+async def test_optional_blank_text():
+    row = dict(sample()[0], ETC_CVNTL="  ", RDNMADR="", LNMADR=None)
+    stop = (await download([row], 1)).first
+    assert stop.amenities is stop.road_address is stop.lot_address is None

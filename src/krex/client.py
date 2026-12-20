@@ -804,6 +804,12 @@ def _parse_shelter(row: dict[str, Any]) -> DrowsyShelter:
             raise KrexParseError(f"졸음쉼터 필수 문자열 오류: {key}")
         return value.strip()
 
+    def optional_text(key: str) -> str | None:
+        value = row.get(key)
+        if value is not None and not isinstance(value, str):
+            raise KrexParseError(f"졸음쉼터 선택 문자열 오류: {key}")
+        return strip_or_none(value)
+
     def count(key: str) -> int | None:
         value = strip_or_none(row.get(key))
         if value is None:
@@ -822,9 +828,9 @@ def _parse_shelter(row: dict[str, Any]) -> DrowsyShelter:
             route_name=required("ROAD_ROUTE_NM"), direction=required("ROAD_ROUTE_DRC"),
             latitude=lat, longitude=lon, parking_spaces=count("PRKPLCE_CO"),
             has_toilet=to_bool_yn(row.get("TOILET_YN")), cctv_count=count("CCTV_CO"),
-            amenities=strip_or_none(row.get("ETC_CVNTL")),
-            road_address=strip_or_none(row.get("RDNMADR")),
-            lot_address=strip_or_none(row.get("LNMADR")),
+            amenities=optional_text("ETC_CVNTL"),
+            road_address=optional_text("RDNMADR"),
+            lot_address=optional_text("LNMADR"),
             reference_date=date.fromisoformat(required("REFERENCE_DATE")), raw=row,
         )
     except ValueError as exc:
