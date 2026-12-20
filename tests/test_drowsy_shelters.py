@@ -1,0 +1,125 @@
+"""전국졸음쉼터표준데이터의 두 요청과 방향별 반환 계약."""
+
+import json
+import os
+from datetime import date
+from pathlib import Path
+
+import httpx
+import pytest
+
+from krex import DrowsyShelter, KrexClient, KrexParseError, KrexSchemaDriftError
+
+SAMPLE = Path(__file__).parent / "data/schema-drift/drowsy_shelters.json"
+
+
+def sample():
+    return json.loads(SAMPLE.read_text(encoding="utf-8"))
+
+
+async def download(rows, count=2):
+    def handle(request):
+        assert request.url.host == "www.data.go.kr"
+        params = request.url.params
+        assert "key" not in params and "serviceKey" not in params
+        if request.url.path == "/download/columList.json":
+            assert dict(params) == {"pk": "15028203", "ext": "JSON"}
+            table = {
+                "svcTableNm": "tn_pubr_public_drowsy_shelter_svc",
+                "colNmList": list(sample()[0]),
+            }
+            return httpx.Response(200, json={"totalCount": count, "tableVO": table})
+        assert request.url.path == "/download/standard.json"
+        assert params["publicDataPk"] == "15028203"
+        assert params["page"] == "1" and params["perPage"] == "10000"
+        assert "ROAD_ROUTE_NO" in params.get_list("colNmList")
+        return httpx.Response(200, json=rows)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as session:
+        async with KrexClient("unused", "unused", session=session, max_rps=1000) as client:
+            return await client.facility.drowsy_shelters()
+
+
+async def test_preserves_directions_at_same_location():
+    page = await download(sample())
+    assert len(page) == page.total_count == 2
+    a, b = page.items
+    assert isinstance(a, DrowsyShelter)
+    assert (a.latitude, a.longitude) == (b.latitude, b.longitude)
+    assert a.direction != b.direction
+    assert a.facility_type == "rest_area"
+    assert a.reference_date == date(2026, 2, 25)
+    assert a.has_toilet is True and a.parking_spaces == int(a.raw["PRKPLCE_CO"])
+    assert a.amenities is a.cctv_count is None
+
+
+async def test_one_row_and_optional_values():
+    row = dict(
+        sample()[0],
+        ROAD_ROUTE_NO="0010",
+        TOILET_YN="N",
+        ETC_CVNTL="파고라",
+        CCTV_CO="0",
+        PRKPLCE_CO="",
+    )
+    stop = (await download([row], 1)).first
+    assert stop.route_no == "0010" and stop.has_toilet is False
+    assert stop.amenities == "파고라" and stop.cctv_count == 0
+    assert stop.parking_spaces is None and stop.raw == row
+
+
+@pytest.mark.parametrize(
+    "rows,count",
+    [
+        ([], 0),
+        ([], 10001),
+        ([], True),
+        (sample(), 3),
+        ({"error": "실패"}, 1),
+        ([None], 1),
+    ],
+)
+async def test_rejects_invalid_or_incomplete_snapshot(rows, count):
+    with pytest.raises(KrexParseError):
+        await download(rows, count)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"LATITUDE": "nan"},
+        {"LONGITUDE": "181"},
+        {"SHLTR_NM": " "},
+        {"PRKPLCE_CO": "-1"},
+        {"ROAD_ROUTE_NO": 1},
+        {"TOILET_YN": "?"},
+    ],
+)
+async def test_bad_row_rejects_whole_snapshot(change):
+    rows = sample()
+    rows[1].update(change)
+    with pytest.raises(KrexParseError):
+        await download(rows)
+
+
+async def test_missing_column_is_not_missing_amenity():
+    rows = sample()
+    for row in rows:
+        del row["TOILET_YN"]
+    with pytest.raises(KrexSchemaDriftError):
+        await download(rows)
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.getenv("KEX_LIVE") != "1", reason="KEX_LIVE=1 필요")
+async def test_live_nationwide_shelters():
+    async with KrexClient(max_retries=0) as client:
+        page = await client.facility.drowsy_shelters()
+    assert len(page) == page.total_count > 0
+    assert all(s.name and s.direction and s.route_no for s in page)
+    print(
+        "전체·좌표·주차면",
+        len(page),
+        len({(s.latitude, s.longitude) for s in page}),
+        sum(s.parking_spaces or 0 for s in page),
+    )

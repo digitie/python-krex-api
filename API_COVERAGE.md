@@ -137,3 +137,8 @@ transport 내부의 연결 재시도는 라이브러리 밖의 동작이다.
 253행, 좌표 237쌍, 주차 3,931면, 화장실 Y 253행이다. 기타편의시설과 CCTV 수는
 전부 공란이어서 파고라 유무 등은 알 수 없다. 단수형 대표 경로는 무인증 HTTP 400으로
 지원 여부를 확정하지 않았다.
+
+재현 명령은 `KEX_LIVE=1 python -m pytest -q -s -m live tests/test_drowsy_shelters.py`다.
+WSL Python 3.12에서 해당 실측 1건, 오프라인 전체 325건과 하위 검사 14건,
+compileall·mypy·Ruff를 통과했다. 같은 좌표의 당진 양방향 실측 2행에서 전화번호를 지워
+회귀 표본으로 사용했다.
