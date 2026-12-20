@@ -47,6 +47,7 @@ from .exceptions import (
 )
 from .models import (
     ApiCatalogItem,
+    DrowsyShelter,
     Incident,
     Page,
     RawCoordinate,
@@ -788,6 +789,54 @@ class RestareaService:
             raise exc from None
 
 
+_SHELTER_COLUMNS = [
+    "SHLTR_NM", "CTPRVN_NM", "SIGNGU_NM", "ROAD_KND", "ROAD_ROUTE_NM", "ROAD_ROUTE_NO",
+    "ROAD_ROUTE_DRC", "RDNMADR", "LNMADR", "LATITUDE", "LONGITUDE", "TOT_ET", "PRKPLCE_CO",
+    "TOILET_YN", "CCTV_CO", "ETC_CVNTL", "INSTITUTION_NM", "PHONE_NUMBER", "REFERENCE_DATE",
+]
+_SHELTER_SCHEMA = RowSchema({key: (key,) for key in _SHELTER_COLUMNS})
+
+
+def _parse_shelter(row: dict[str, Any]) -> DrowsyShelter:
+    def required(key: str) -> str:
+        value = row.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise KrexParseError(f"졸음쉼터 필수 문자열 오류: {key}")
+        return value.strip()
+
+    def optional_text(key: str) -> str | None:
+        value = row.get(key)
+        if value is not None and not isinstance(value, str):
+            raise KrexParseError(f"졸음쉼터 선택 문자열 오류: {key}")
+        return strip_or_none(value)
+
+    def count(key: str) -> int | None:
+        value = strip_or_none(row.get(key))
+        if value is None:
+            return None
+        if not value.isdecimal():
+            raise KrexParseError(f"졸음쉼터 수량 오류: {key}")
+        return int(value)
+
+    try:
+        lat = float(required("LATITUDE"))
+        lon = float(required("LONGITUDE"))
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise KrexParseError("졸음쉼터 좌표 범위 오류")
+        return DrowsyShelter(
+            name=required("SHLTR_NM"), route_no=required("ROAD_ROUTE_NO"),
+            route_name=required("ROAD_ROUTE_NM"), direction=required("ROAD_ROUTE_DRC"),
+            latitude=lat, longitude=lon, parking_spaces=count("PRKPLCE_CO"),
+            has_toilet=to_bool_yn(row.get("TOILET_YN")), cctv_count=count("CCTV_CO"),
+            amenities=optional_text("ETC_CVNTL"),
+            road_address=optional_text("RDNMADR"),
+            lot_address=optional_text("LNMADR"),
+            reference_date=date.fromisoformat(required("REFERENCE_DATE")), raw=row,
+        )
+    except ValueError as exc:
+        raise KrexParseError("졸음쉼터 행 변환 오류") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class FacilityService:
     _client: KrexClient
@@ -802,6 +851,17 @@ class FacilityService:
         except KrexError as exc:
             self._client._http.protect_error(exc)
             raise exc from None
+
+    async def drowsy_shelters(self) -> Page[DrowsyShelter]:
+        """한국도로공사 전국 졸음쉼터 전체 목록을 키 없이 조회한다."""
+        data = await self._client._http.get_shelter_download(_SHELTER_COLUMNS)
+        check_schema_drift(
+            data.items, _SHELTER_SCHEMA, endpoint="15028203", mode=self._client.schema_drift
+        )
+        return Page[DrowsyShelter](
+            items=tuple(_parse_shelter(row) for row in data.items),
+            total_count=data.total_count, page_no=1, num_of_rows=data.num_of_rows,
+        )
 
     async def drowsy_shelter(self, **params: Any) -> Page[dict[str, Any]]:
         try:

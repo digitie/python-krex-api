@@ -40,6 +40,7 @@ from .exceptions import (
 )
 from .models import (
     ApiCatalogItem,
+    DrowsyShelter,
     Incident,
     KrexModel,
     Page,
@@ -62,6 +63,7 @@ __version__ = "0.1.0"
 PROVIDER_NAME = "python-krex-api"
 
 __all__ = [
+    "DrowsyShelter",
     "parse_rest_area_weather",
     "AsyncTokenBucket",
     "PROVIDER_NAME",

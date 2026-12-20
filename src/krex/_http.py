@@ -40,6 +40,7 @@ from .exceptions import (
 )
 
 _MAX_BACKOFF_SECONDS = 30.0
+_SHELTER_LIMITS = {"std_header": 512 * 1024, "std_rows": 10 * 1024 * 1024}
 
 
 def _default_user_agent() -> str:
@@ -165,6 +166,29 @@ class KrexHttp:
         if isinstance(exc, KrexPartialParseError):
             exc.items = tuple(_redact_payload(item, secrets) for item in exc.items)
 
+    async def get_shelter_download(self, columns: list[str]) -> NormalizedPayload:
+        """포털의 전국졸음쉼터표준데이터 내려받기 절차. 서비스키를 전송하지 않는다."""
+        base = "https://www.data.go.kr/download/"
+        header = await self._get(
+            base + "columList.json", {"pk": "15028203", "ext": "JSON"}, provider="std_header"
+        )
+        table = header.raw.get("tableVO")
+        count = header.raw.get("totalCount")
+        if (
+            not isinstance(table, dict)
+            or table.get("svcTableNm") != "tn_pubr_public_drowsy_shelter_svc"
+            or not isinstance(table.get("colNmList"), list)
+            or not all(key in table["colNmList"] for key in columns)
+            or type(count) is not int
+            or not 0 < count <= 10000
+        ):
+            raise KrexParseError("전국졸음쉼터표준데이터 표 정의 또는 전체 건수 오류")
+        query = {
+            "publicDataPk": "15028203", "colNmList": columns, "totalCount": count,
+            "svcTableNm": table["svcTableNm"], "perPage": 10000, "page": 1,
+        }
+        return await self._get(base + "standard.json", query, provider="std_rows")
+
     async def get_ex(self, path: str, params: dict[str, Any] | None = None) -> NormalizedPayload:
         key = normalize_api_key(self.ex_api_key)
         if not key:
@@ -190,6 +214,41 @@ class KrexHttp:
         query["type" if standard else "_type"] = "json"
         return await self._get(url, query, provider="go")
 
+    async def _public_download(self, url: str, params: dict[str, Any], limit: int) -> Any:
+        """기본 인증·헤더·쿼리·쿠키를 합치지 않고 지정된 URL만 요청한다."""
+        httpx = _load_httpx()
+        if not isinstance(self.session, httpx.AsyncClient) or any(
+            self.session.event_hooks.values()
+        ):
+            raise KrexConfigError("공개 다운로드에는 이벤트 훅 없는 HTTPX AsyncClient가 필요합니다")
+        request = httpx.Request(
+            "GET", url, params=params,
+            headers={"Accept-Encoding": "identity", "User-Agent": DEFAULT_USER_AGENT},
+            extensions={"timeout": httpx.Timeout(self.timeout).as_dict()},
+        )
+        response = await self.session.send(request, auth=None, follow_redirects=False, stream=True)
+        try:
+            status = response.status_code
+            if not 200 <= status < 300:
+                retry = response.headers.get("Retry-After")
+                headers = {"Retry-After": retry} if retry else {}
+                return httpx.Response(status, headers=headers, content=b"")
+            # 압축 해제 과정에서 상한보다 큰 단일 청크가 생성되는 것도 막는다.
+            if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise KrexParseError("졸음쉼터 압축 응답 거부")
+            body = bytearray()
+            if response.is_stream_consumed:
+                if len(response.content) > limit:
+                    raise KrexParseError("졸음쉼터 응답 용량 초과")
+                return httpx.Response(status, content=response.content)
+            async for chunk in response.aiter_raw():
+                if len(body) + len(chunk) > limit:
+                    raise KrexParseError("졸음쉼터 응답 용량 초과")
+                body.extend(chunk)
+            return httpx.Response(status, content=bytes(body))
+        finally:
+            await response.aclose()
+
     async def _get(self, url: str, params: dict[str, Any], *, provider: str) -> NormalizedPayload:
         if self._closed:
             raise RuntimeError("Krex transport is closed")
@@ -213,7 +272,11 @@ class KrexHttp:
                     raise RuntimeError("Krex transport is closed")
                 self._validate_auth(httpx)
                 try:
-                    if isinstance(self.session, httpx.AsyncClient):
+                    if provider in _SHELTER_LIMITS:
+                        response = await self._public_download(
+                            url, params, _SHELTER_LIMITS[provider]
+                        )
+                    elif isinstance(self.session, httpx.AsyncClient):
                         request = self.session.build_request(
                             "GET", url, params=params, timeout=self.timeout
                         )
@@ -281,7 +344,8 @@ class KrexHttp:
         secrets = (self.ex_api_key, self.go_api_key)
         endpoint = url or str((self.last_request or {}).get("url") or "")
         err_url = endpoint or None
-        body_preview = _redact_secrets(response.text, secrets)[:200]
+        public = provider in _SHELTER_LIMITS
+        body_preview = "" if public else _redact_secrets(response.text, secrets)[:200]
         if status in (401, 403):
             self.last_response = _debug_response(status, headers, body_preview)
             raise KrexAuthError(
@@ -342,7 +406,9 @@ class KrexHttp:
 
         try:
             payload = response.json()
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
+            if public:
+                raise KrexParseError("졸음쉼터 JSON 형식 오류") from None
             self.last_response = _debug_response(status, headers, body_preview)
             if provider == "go":
                 _maybe_raise_go_xml_error(
@@ -358,6 +424,19 @@ class KrexHttp:
                 url=err_url,
                 params=masked_params,
             ) from exc
+        if provider == "std_header":
+            if not isinstance(payload, dict):
+                raise KrexParseError("졸음쉼터 표 정의 형식 오류")
+            return NormalizedPayload([], None, None, None, payload)
+        if provider == "std_rows":
+            if (
+                not isinstance(payload, list)
+                or len(payload) != params["totalCount"]
+                or not all(isinstance(row, dict) for row in payload)
+            ):
+                raise KrexParseError("졸음쉼터 응답 형식 또는 전체 건수 불일치")
+            self.last_response = _debug_response(status, {}, {"totalCount": len(payload)})
+            return NormalizedPayload(payload, 1, len(payload), len(payload), {})
         self.last_response = _debug_response(status, headers, _redact_payload(payload, secrets))
         if not isinstance(payload, dict):
             raise KrexParseError(
