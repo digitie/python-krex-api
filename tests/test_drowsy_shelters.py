@@ -4,11 +4,13 @@ import json
 import os
 from datetime import date
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from krex import DrowsyShelter, KrexClient, KrexParseError, KrexSchemaDriftError
+from krex.exceptions import KrexError
 
 SAMPLE = Path(__file__).parent / "data/schema-drift/drowsy_shelters.json"
 
@@ -17,11 +19,17 @@ def sample():
     return json.loads(SAMPLE.read_text(encoding="utf-8"))
 
 
-async def download(rows, count=2):
+async def download(rows, count=2, override=None):
+    limiter = AsyncMock()
     def handle(request):
         assert request.url.host == "www.data.go.kr"
+        assert not {"authorization", "cookie", "x-api-key"}.intersection(request.headers)
         params = request.url.params
         assert "key" not in params and "serviceKey" not in params
+        if override:
+            response = override(request.url.path)
+            if response is not None:
+                return response
         if request.url.path == "/download/columList.json":
             assert dict(params) == {"pk": "15028203", "ext": "JSON"}
             table = {
@@ -35,9 +43,16 @@ async def download(rows, count=2):
         assert "ROAD_ROUTE_NO" in params.get_list("colNmList")
         return httpx.Response(200, json=rows)
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as session:
-        async with KrexClient("unused", "unused", session=session, max_rps=1000) as client:
-            return await client.facility.drowsy_shelters()
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), auth=("test", "test"), follow_redirects=True,
+        cookies={"session": "test"}, headers={"X-Api-Key": "test"},
+        params={"serviceKey": "test", "key": "test"},
+    ) as session:
+        async with KrexClient("unused", "unused", session=session, rate_limiter=limiter) as client:
+            page = await client.facility.drowsy_shelters()
+            assert limiter.acquire.await_count == 2
+            assert client._http.last_response["body"] == {"totalCount": count}
+            return page
 
 
 async def test_preserves_directions_at_same_location():
@@ -138,3 +153,42 @@ async def test_optional_blank_text():
     row = dict(sample()[0], ETC_CVNTL="  ", RDNMADR="", LNMADR=None)
     stop = (await download([row], 1)).first
     assert stop.amenities is stop.road_address is stop.lot_address is None
+
+
+@pytest.mark.parametrize("stage", ["columList", "standard"])
+@pytest.mark.parametrize("case", ["redirect", "large", "nested", "compressed"])
+async def test_download_limits(stage, case, monkeypatch):
+    from krex import _http
+
+    monkeypatch.setattr(_http, "_SHELTER_LIMITS", {"std_header": 16384, "std_rows": 16384})
+    seen = []
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if case == "nested":
+                yield b"[" * 6000 + b"]" * 6000
+                return
+            yield b" " * 16384
+            yield b"!"
+            pytest.fail("상한 이후 본문을 읽음")
+
+        async def aclose(self):
+            seen.append("closed")
+
+    def override(path):
+        seen.append(path)
+        if path != f"/download/{stage}.json":
+            return None
+        if case == "redirect":
+            return httpx.Response(302, headers={"Location": "https://example.org/"})
+        headers = {"Content-Encoding": "gzip"} if case == "compressed" else {}
+        return httpx.Response(200, stream=Body(), headers=headers)
+
+    with pytest.raises(KrexError if case == "redirect" else KrexParseError):
+        await download(sample(), override=override)
+    expected = ["/download/columList.json"]
+    if stage == "standard":
+        expected.append("/download/standard.json")
+    if case != "redirect":
+        expected.append("closed")
+    assert seen == expected
