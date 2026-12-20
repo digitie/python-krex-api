@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import date, datetime
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -75,6 +75,26 @@ class ApiCatalogItem(KrexModel):
     dataset_id: str | None = None
     live_verified: bool | None = None
     fixture_supported: bool = False
+
+
+class DrowsyShelter(KrexModel):
+    """전국졸음쉼터표준데이터 한 행. 같은 위치라도 노선 방향을 구분한다."""
+
+    facility_type: Literal["rest_area"] = "rest_area"
+    name: str
+    route_no: str
+    route_name: str
+    direction: str
+    latitude: float
+    longitude: float
+    parking_spaces: int | None
+    has_toilet: bool | None
+    amenities: str | None
+    cctv_count: int | None
+    road_address: str | None
+    lot_address: str | None
+    reference_date: date
+    raw: dict[str, Any]
 
 
 class RawCoordinate(KrexModel):

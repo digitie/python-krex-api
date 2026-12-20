@@ -651,3 +651,16 @@ transport 내부의 연결 재시도는 라이브러리 밖의 동작이다.
 
 `parse_rest_area_weather`은 기존 HTTP client와 같은 파서의 공개 함수다.
 [사용법과 단일 행/장소 신뢰 경계](docs/raw-replay.md)를 따른다.
+
+## 전국 졸음쉼터
+
+```python
+async with KrexClient() as client:
+    page = await client.facility.drowsy_shelters()
+    for stop in page.items:
+        print(stop.name, stop.direction, stop.latitude, stop.longitude, stop.parking_spaces)
+```
+
+한국도로공사의 [전국 표준자료](https://www.data.go.kr/data/15028203/standard.do)를 키 없이 읽는다.
+같은 좌표에 여러 방향이 있으므로 좌표로 중복 제거하지 않는다. `facility_type`은
+`rest_area`이며 주유소·음식점 정보는 제공하지 않는다.

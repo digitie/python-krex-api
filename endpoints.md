@@ -42,7 +42,7 @@
   - [주차장/Wi-Fi/화장실 시설 정보](#휴게소-시설-정보)
 - [영업소·시설 (Facility)](#영업소시설-facility)
   - [영업소 위치정보 (`facility.tollgate_info`)](#영업소-위치정보)
-  - [졸음쉼터 (`facility.drowsy_shelter`)](#졸음쉼터)
+  - [졸음쉼터 (`facility.drowsy_shelters`)](#졸음쉼터)
   - [갓길차로제 (`facility.shoulder_lane`)](#갓길차로제)
 - [행정·조달 (Admin)](#행정조달-admin)
   - [전자조달 계약공개 (`admin.procurement_contracts`)](#전자조달-계약공개)
@@ -663,22 +663,21 @@ apiId 0124. 휴게소 경위도와 표준 코드. 휴게소만 있다(2026-11-27
 
 ### 졸음쉼터
 
-고속도로 졸음쉼터 설치 현황.
+[전국졸음쉼터표준데이터](https://www.data.go.kr/data/15028203/standard.do)의
+`client.facility.drowsy_shelters()`는 인자 없이 전체 `Page[DrowsyShelter]`를 반환한다.
+포털 내려받기와 같이 `/download/columList.json`에 `pk=15028203&ext=JSON`을 보내고
+`/download/standard.json`에 지정한 열과 표 이름·건수·페이지를 보낸다. 두 GET은 공통
+요청 제한을 적용하며 키가 필요 없다. 표 변경·빈 목록·1만 행 초과·건수 불일치는 실패한다.
 
-- **포털**: `data.ex.co.kr` / `data.go.kr`
-- **경로**: `/openapi/restinfo/drowsyShelter` (대표)
-- **메서드**: `client.facility.drowsy_shelter()`
+| 원천 열 | 모델 필드 |
+|---|---|
+| SHLTR_NM, ROAD_ROUTE_NO, ROAD_ROUTE_NM, ROAD_ROUTE_DRC | name, route_no(문자열), route_name, direction |
+| LATITUDE, LONGITUDE, REFERENCE_DATE | latitude, longitude, reference_date(날짜) |
+| PRKPLCE_CO, TOILET_YN, CCTV_CO, ETC_CVNTL | parking_spaces, has_toilet, cctv_count, amenities |
+| RDNMADR, LNMADR | road_address, lot_address |
 
-**응답 필드**
-
-| 필드 | 설명 |
-|------|------|
-| `seq` | 일련번호 |
-| `installYear` | 설치년도 |
-| `routeName` | 노선명 |
-| `mileage` | 이정 (km) |
-| `direction` | 방향 |
-| `name` | 졸음쉼터명 |
+빈 선택값은 `None`이다. `raw`는 원문 행, `facility_type="rest_area"`는 소비자 구분값이다.
+기존 단수형 `facility.drowsy_shelter()`의 대표 경로는 실응답 미검증으로 호환용으로만 둔다.
 
 ---
 

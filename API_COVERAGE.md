@@ -48,6 +48,7 @@
 | `restarea.disabled_facility()` | `data.ex.co.kr` | `Page[dict]` | Yes | No | 실제 응답 확보 전까지 raw wrapper. |
 | `restarea.bus_transit()` | `data.ex.co.kr` | `Page[dict]` | Yes | No | 실제 응답 확보 전까지 raw wrapper. |
 | `facility.tollgate_info()` | `data.go.kr` | `Page[dict]` | Yes | No | Typed model 승격 전 현재 data.go.kr guide 확인 필요. |
+| `facility.drowsy_shelters()` | `data.go.kr` | `Page[DrowsyShelter]` | Yes | Yes | 전국 표준데이터 15028203, 무인증. |
 | `facility.drowsy_shelter()` | `data.ex.co.kr` | `Page[dict]` | Yes | No | `endpoints.md`에 representative로 표시. |
 | `facility.shoulder_lane()` | `data.go.kr` | `Page[dict]` | Yes | No | Typed model 승격 전 URL 확인 필요. |
 | `admin.procurement_contracts()` | `data.go.kr` | `Page[dict]` | Yes | No | Dataset ID `15128076`; raw wrapper. |
@@ -130,6 +131,9 @@ transport 내부의 연결 재시도는 라이브러리 밖의 동작이다.
 
 `parse_rest_area_weather`는휴게소 기상의 기존 행 파서를 공개한다. 새 endpoint/live 검증을 추가하지 않는다. [신뢰 경계](docs/raw-replay.md).
 
-## 졸음쉼터 검증 계획 (Transport #427)
+## 졸음쉼터 실측 (Transport #427)
 
-기존 대표 경로는 실측 전이다. 도로공사 원본에서 위치·편의시설 제공 범위를 확인하고 검증된 조회 계약과 테스트를 추가한다.
+2026-12-20 WSL에서 한국도로공사 표준데이터(기준일 2026-02-25)를 키 없이 조회했다.
+253행, 좌표 237쌍, 주차 3,931면, 화장실 Y 253행이다. 기타편의시설과 CCTV 수는
+전부 공란이어서 파고라 유무 등은 알 수 없다. 단수형 대표 경로는 무인증 HTTP 400으로
+지원 여부를 확정하지 않았다.

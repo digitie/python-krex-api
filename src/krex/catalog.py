@@ -252,6 +252,16 @@ _CATALOG: tuple[ApiCatalogItem, ...] = (
         "Page[dict]",
         "영업소 위치와 상세 메타데이터 원천 row입니다.",
     ),
+    _go(
+        "facility.drowsy_shelters",
+        "전국졸음쉼터표준데이터",
+        "https://www.data.go.kr/download/standard.json",
+        "Page[DrowsyShelter]",
+        "한국도로공사가 제공하는 방향별 졸음쉼터 위치·편의시설입니다. 키가 필요 없습니다.",
+        dataset_id="15028203",
+        service_key_url="https://www.data.go.kr/data/15028203/standard.do",
+        live_verified=True,
+    ),
     _ex(
         "facility.drowsy_shelter",
         "한국도로공사_졸음쉼터 정보",

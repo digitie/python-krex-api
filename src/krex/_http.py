@@ -165,6 +165,29 @@ class KrexHttp:
         if isinstance(exc, KrexPartialParseError):
             exc.items = tuple(_redact_payload(item, secrets) for item in exc.items)
 
+    async def get_shelter_download(self, columns: list[str]) -> NormalizedPayload:
+        """포털의 전국졸음쉼터표준데이터 내려받기 절차. 서비스키를 전송하지 않는다."""
+        base = "https://www.data.go.kr/download/"
+        header = await self._get(
+            base + "columList.json", {"pk": "15028203", "ext": "JSON"}, provider="std_header"
+        )
+        table = header.raw.get("tableVO")
+        count = header.raw.get("totalCount")
+        if (
+            not isinstance(table, dict)
+            or table.get("svcTableNm") != "tn_pubr_public_drowsy_shelter_svc"
+            or not isinstance(table.get("colNmList"), list)
+            or not all(key in table["colNmList"] for key in columns)
+            or type(count) is not int
+            or not 0 < count <= 10000
+        ):
+            raise KrexParseError("전국졸음쉼터표준데이터 표 정의 또는 전체 건수 오류")
+        query = {
+            "publicDataPk": "15028203", "colNmList": columns, "totalCount": count,
+            "svcTableNm": table["svcTableNm"], "perPage": 10000, "page": 1,
+        }
+        return await self._get(base + "standard.json", query, provider="std_rows")
+
     async def get_ex(self, path: str, params: dict[str, Any] | None = None) -> NormalizedPayload:
         key = normalize_api_key(self.ex_api_key)
         if not key:
@@ -359,6 +382,14 @@ class KrexHttp:
                 params=masked_params,
             ) from exc
         self.last_response = _debug_response(status, headers, _redact_payload(payload, secrets))
+        if provider == "std_rows":
+            if (
+                not isinstance(payload, list)
+                or len(payload) != params["totalCount"]
+                or not all(isinstance(row, dict) for row in payload)
+            ):
+                raise KrexParseError("졸음쉼터 응답 형식 또는 전체 건수 불일치")
+            return NormalizedPayload(payload, 1, len(payload), len(payload), {})
         if not isinstance(payload, dict):
             raise KrexParseError(
                 "response JSON must be an object",
@@ -368,6 +399,8 @@ class KrexHttp:
                 params=masked_params,
             )
 
+        if provider == "std_header":
+            return NormalizedPayload([], None, None, None, payload)
         if provider == "go" or "response" in payload:
             return _normalize_go_payload(payload, params=masked_params, endpoint=endpoint)
         return _normalize_ex_payload(payload, params=masked_params, endpoint=endpoint)
