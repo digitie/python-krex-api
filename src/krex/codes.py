@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TypeVar
 
 from .exceptions import KrexInvalidParameterError
-
-E = TypeVar("E", bound="KrexCode")
 
 
 class KrexCode(StrEnum):
@@ -35,7 +32,7 @@ class KrexCode(StrEnum):
         return tuple((item.value, labels.get(item.value, item.value)) for item in cls)
 
     @classmethod
-    def from_label(cls: type[E], label: str) -> E:
+    def from_label[E: KrexCode](cls: type[E], label: str) -> E:
         return _from_label(cls, cls._label_map(), label)
 
     @classmethod
@@ -43,7 +40,7 @@ class KrexCode(StrEnum):
         return {}
 
 
-def coerce_code(enum_type: type[E], value: E | str, field: str) -> str:
+def coerce_code[E: KrexCode](enum_type: type[E], value: E | str, field: str) -> str:
     """Enum과 호환되는 입력을 검증한 뒤 원시 API 코드값을 반환합니다."""
 
     try:
@@ -233,7 +230,7 @@ _DISCOUNT_LABELS = {
 }
 
 
-def _from_label(enum_type: type[E], labels: dict[str, str], label: str) -> E:
+def _from_label[E: KrexCode](enum_type: type[E], labels: dict[str, str], label: str) -> E:
     normalized = label.strip()
     for code, item_label in labels.items():
         if normalized in {code, item_label}:

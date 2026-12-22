@@ -130,6 +130,8 @@ KrexClient와 서비스·debug를 native async로 전환하고 동기 bridge/Asy
 
 ## Unreleased
 
+- Python 기준을 3.12로 올렸다(`requires-python >=3.12`). 쓰는 앱이 모두 3.12다. CI도 3.12 하나로 돌린다. 공개 API와 해석 결과는 그대로다.
+
 ### 추가
 
 - `KEX_LIVE=1`과 local `KEX_EX_API_KEY`로 opt-in되는 live `data.ex.co.kr` test.

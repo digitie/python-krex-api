@@ -6,7 +6,7 @@ import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from ._convert import (
     strip_or_none,
@@ -64,9 +64,6 @@ from .models import (
     TrafficByIc,
     TrafficFlow,
 )
-
-T = TypeVar("T")
-E = TypeVar("E", bound=KrexCode)
 
 #: 0502·0124는 `numOfRows`를 99로 자른다(2026-11-27 실측). 더 큰 값을 받으면 호출자가
 #: `total_count / n`으로 페이지 수를 셀 때 행을 놓치므로 거부한다.
@@ -197,7 +194,7 @@ class KrexClient:
     async def __aexit__(self, *_exc_info: Any) -> None:
         await self.aclose()
 
-    async def _page_ex(
+    async def _page_ex[T](
         self,
         path: str,
         params: dict[str, Any],
@@ -219,7 +216,7 @@ class KrexClient:
             self._http.protect_error(exc)
             raise exc from None
 
-    async def _page_go(
+    async def _page_go[T](
         self,
         url: str,
         params: dict[str, Any],
@@ -933,7 +930,7 @@ class ReferenceService:
         }
 
 
-def _parse_page(
+def _parse_page[T](
     payload: NormalizedPayload,
     parser: Callable[[dict[str, Any]], T],
     *,
@@ -1602,7 +1599,9 @@ def _weather_float_or_none(value: Any) -> float | None:
     return number
 
 
-def _optional_code(enum_type: type[E], value: E | str | None, field: str) -> str | None:
+def _optional_code[E: KrexCode](
+    enum_type: type[E], value: E | str | None, field: str
+) -> str | None:
     if value is None:
         return None
     return coerce_code(enum_type, value, field)
@@ -1613,7 +1612,7 @@ def _upper_or_none(value: Any) -> str | None:
     return text.upper() if text is not None else None
 
 
-def _enum_or_none(enum_type: type[E], value: Any) -> E | None:
+def _enum_or_none[E: KrexCode](enum_type: type[E], value: Any) -> E | None:
     text = strip_or_none(value)
     if text is None:
         return None

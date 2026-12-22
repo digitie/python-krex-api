@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import date, datetime
-from typing import Any, Generic, Literal, TypeVar
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -21,8 +21,6 @@ from .codes import (
     TCSType,
 )
 
-T = TypeVar("T")
-
 
 class KrexModel(BaseModel):
     """불변 공개 응답 모델의 공통 기반 클래스."""
@@ -30,7 +28,7 @@ class KrexModel(BaseModel):
     model_config = ConfigDict(frozen=True, use_enum_values=False)
 
 
-class Page(KrexModel, Generic[T]):
+class Page[T](KrexModel):
     """읽기 전용 페이지네이션 컨테이너.
 
     다른 `KrexModel`과 달리 `__iter__`는 pydantic 표준 (필드명, 값) 순회가
